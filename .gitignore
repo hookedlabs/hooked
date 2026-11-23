@@ -1,0 +1,20 @@
+node_modules/
+*.log
+.DS_Store
+*.hooked.bak
+dist/
+.svelte-kit/
+build/
+.claude
+.worktrees
+
+# Impeccable: machine-local state and review evidence (screenshots of real sessions)
+.impeccable/config.local.json
+.impeccable/hook.cache.json
+.impeccable/review/
+.impeccable/questions/
+.impeccable/critique/
+
+# Test-run artifacts (HOOKED_DATA_DIR under vitest)
+test/fixtures/data/cron-tasks.json
+test/fixtures/data/settings.json

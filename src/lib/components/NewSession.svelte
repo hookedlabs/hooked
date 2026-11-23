@@ -1,0 +1,354 @@
+<script>
+  import { onMount, untrack } from 'svelte';
+  import { goto } from '$app/navigation';
+  import { page } from '$app/state';
+  import { data, ui, settings, updateSettings, groupName } from '#lib/state.svelte.js';
+  import { getDefaults, pickFolder, getUsage, getWorktreeBases, getProviderOptions } from '#lib/api.js';
+  import Composer from './Composer.svelte';
+  import ModelEffort from './ModelEffort.svelte';
+  import Icon from '#lib/components/Icon.svelte';
+  import { defaultModelForQuota, isFableModel, isQuotaExhausted } from '#lib/models.js';
+  import { knownProjects } from '#lib/projects.js';
+  import { multiProvider, effectiveProvider, enabledProviderIds, providerInfo, providerEngine, can } from '#lib/providers.js';
+
+  const projs = $derived(knownProjects(data.sessions, settings.favoriteProjects || []));
+
+  // Pastille duotone du picker : teinte déterministe par chemin, pour qu'un projet garde sa
+  // couleur d'une visite à l'autre. Jetons uniquement (fonds soft via les triplets --*-rgb),
+  // donc light / dark / scheme legacy résolvent tout seuls.
+  const HUES = [
+    ['var(--accent)', 'rgba(var(--accent-rgb),.12)'],
+    ['var(--info)', 'rgba(var(--info-rgb),.12)'],
+    ['var(--success)', 'rgba(var(--success-rgb),.12)'],
+    ['var(--warn)', 'rgba(var(--warn-rgb),.14)'],
+    ['var(--background)', 'rgba(var(--bgjob-rgb),.12)'],
+  ];
+  function hue(cwd) {
+    let h = 0;
+    for (let i = 0; i < cwd.length; i++) h = (h * 31 + cwd.charCodeAt(i)) | 0;
+    return HUES[Math.abs(h) % HUES.length];
+  }
+
+  // Épingle/désépingle un projet (maj optimiste du miroir réactif puis persistance côté serveur).
+  function toggleFavorite(cwd) {
+    const cur = settings.favoriteProjects || [];
+    const next = cur.includes(cwd) ? cur.filter((p) => p !== cwd) : [...cur, cwd];
+    settings.favoriteProjects = next;
+    updateSettings({ favoriteProjects: next });
+  }
+
+  let composer = $state(null);
+  let search = $state('');
+  let selected = $state(null);
+  let customCwd = $state('');
+  // Défauts provisoires, remplacés par ceux des Réglages hooked (settings) puis, à défaut, ceux
+  // de ~/.claude (config Claude Code). L'utilisateur peut ensuite les changer à la main.
+  let model = $state('opus');
+  let effort = $state('high');
+  let mode = $state('default'); // mode de permission au lancement (claude --permission-mode)
+  // Agent provider (any provider of the settings, cf. #lib/providers.js): starts on the settings'
+  // default provider, and is pinned to the only one when a single provider is enabled (the picker
+  // is hidden then).
+  let provider = $state(untrack(() => effectiveProvider(data.providers, settings.defaultProvider || 'claude')));
+  const showProviderPicker = $derived(multiProvider(data.providers));
+  const providerIds = $derived(enabledProviderIds(data.providers, data.providerList));
+  $effect(() => {
+    const p = data.providers;
+    untrack(() => { if (!p[provider]) provider = effectiveProvider(p, settings.defaultProvider || provider); });
+  });
+  const pinfo = $derived(providerInfo(provider, data.providerList));
+  // Claude runs on the built-in path (its pickers come from the binary's capabilities); every other
+  // engine takes its options from /api/provider-options.
+  const isClaude = $derived(providerEngine(provider, data.providerList) === 'claude');
+  let piOpts = $state(null);
+  let piOptsFor = null;
+  let worktree = $state(false);
+  let wtBase = $state('');
+  let wtBranch = $state('');
+  let bases = $state(null);
+  let ephemeral = $state(false);
+
+  // Défauts de la config Claude Code (~/.claude), chargés au montage. Les défauts hooked (settings)
+  // les surchargent quand ils sont définis (non vides).
+  let claudeDefaults = $state(null);
+  onMount(async () => { try { claudeDefaults = await getDefaults(); } catch (_) {} });
+
+  // Fable's own weekly quota (same source as the TopBar gauges). It says nothing about the 5h / 7d
+  // buckets: it is a limit SCOPED to the model, and once it is full, launching on Fable does not
+  // degrade gracefully — the session errors out on its first turn. Hence the fallback of the
+  // DEFAULT model to "Opus (default)" (cf. defaultModelForQuota).
+  let fableQuota = $state(null);
+  $effect(() => {
+    ui.tick; // dependency: re-fetch on every live tick — the quota can free up (weekly reset)
+    getUsage().then((u) => { fableQuota = u?.account?.fable ?? null; }).catch(() => {});
+  });
+  // The configured default (hooked settings, else ~/.claude) BEFORE the fallback — it is the one
+  // the warning names, and whether it is a Fable model decides if that warning shows at all.
+  const wantedModel = $derived(settings.defaultModel || claudeDefaults?.model || 'opus');
+  const fableFallback = $derived(isFableModel(wantedModel) && isQuotaExhausted(fableQuota));
+
+  // Tant que l'utilisateur n'a pas touché aux sélecteurs, on (re)dérive les valeurs depuis
+  // settings + claudeDefaults (deps lues AVANT la garde, cf. règle réactivité Svelte 5).
+  let picked = false;
+  $effect(() => {
+    const sm = settings.defaultModel, se = settings.defaultEffort, smo = settings.defaultMode;
+    const d = claudeDefaults;
+    const q = fableQuota;
+    if (picked || !isClaude) return; // another engine: its own options decide
+    untrack(() => {
+      // The fallback applies to the DEFAULT only: picking Fable by hand stays possible (the quota
+      // we read can be minutes old — Claude Code's cache is the fallback source — and the user may
+      // know better than we do).
+      model = defaultModelForQuota(sm || d?.model || 'opus', q);
+      effort = se || d?.effort || 'high';
+      mode = smo || d?.mode || 'default';
+    });
+  });
+
+  const hits = $derived.by(() => {
+    const q = search.toLowerCase().trim();
+    return projs.filter(([c, name]) => !q || (name + ' ' + c).toLowerCase().includes(q));
+  });
+  // sélection par défaut : 1er projet (ou __custom si aucun) ; recale si le filtre l'a fait sortir.
+  $effect(() => {
+    if (selected === null) {
+      const preset = page.url.searchParams.get('project');
+      if (preset && !projs.some(([c]) => c === preset)) { customCwd = preset; selected = '__custom'; }
+      else if (preset) selected = preset;
+      else selected = projs.length ? projs[0][0] : '__custom';
+    }
+    if (selected !== '__custom' && !hits.some(([c]) => c === selected)) selected = hits.length ? hits[0][0] : '__custom';
+  });
+
+  const cwd = $derived(selected === '__custom' ? customCwd.trim() : selected);
+
+  // Non-Claude provider: its options (models of its catalog, thinking / effort levels, modes)
+  // come from /api/provider-options, and model / effort / mode are re-seeded on a switch.
+  // Levels supported by the selected model, else the provider's list.
+  const piThinking = $derived(
+    (piOpts && piOpts.models || []).find((m) => (m.alias || m.name) === model)?.thinking
+    || (piOpts && piOpts.thinkingLevels) || [],
+  );
+  // Visible models: the same hide list as the Claude pickers (Settings → Visible models) — the pi
+  // catalogue list for pi-engine providers, plus the provider's own `hiddenModels`. The current
+  // model always survives the filter (a bound <select> would lose its value otherwise).
+  const hiddenForProvider = $derived([
+    ...(providerEngine(provider, data.providerList) === 'pi' ? (settings.hiddenPiModels || []) : []),
+    ...(pinfo.hiddenModels || []),
+  ]);
+  const bareId = (id) => (String(id).includes('/') ? String(id).slice(String(id).indexOf('/') + 1) : id);
+  const piVisibleModels = $derived(
+    (piOpts?.models || [])
+      .map((m) => m.alias || m.name)
+      .filter((id) => id === model || !(hiddenForProvider.includes(id) || hiddenForProvider.includes(bareId(id)))),
+  );
+  const modelLabel = (id) => (piOpts?.models || []).find((m) => (m.alias || m.name) === id)?.label || id;
+  $effect(() => {
+    const p = provider;
+    if (isClaude) return;
+    if (!piOpts || piOptsFor !== p) {
+      piOptsFor = p;
+      piOpts = null;
+      getProviderOptions(p).then((o) => { if (piOptsFor === p) piOpts = o; }).catch(() => {});
+      return;
+    }
+    untrack(() => {
+      const all = (piOpts.models || []).map((m) => m.alias || m.name);
+      // The default never lands on a hidden model: the provider's default when visible, else the
+      // first visible one. A model already picked stays as it is.
+      const pool = piVisibleModels.length ? piVisibleModels : all;
+      if (!all.includes(model)) model = pool.includes(piOpts.activeModel) ? piOpts.activeModel : (pool[0] || '');
+      if (piThinking.length && !piThinking.includes(effort)) {
+        effort = piOpts.defaultEffort && piThinking.includes(piOpts.defaultEffort) ? piOpts.defaultEffort : (piThinking.includes('high') ? 'high' : piThinking[0]);
+      }
+      if (!piThinking.length) effort = '';
+      const modes = piOpts.modes || [];
+      if (modes.length && !modes.some((m) => m.id === mode)) mode = modes[0].id;
+    });
+  });
+
+  $effect(() => {
+    const dir = cwd, on = worktree;
+    untrack(() => { bases = null; wtBase = ''; });
+    if (!on || !dir || !dir.startsWith('/')) return;
+    let stale = false;
+    getWorktreeBases(dir)
+      .then((b) => { if (!stale) bases = b; })
+      .catch(() => { if (!stale) bases = { error: 'not a git repository' }; });
+    return () => { stale = true; };
+  });
+  const worktreeSpec = $derived(worktree ? { base: wtBase.trim() || undefined, branch: wtBranch.trim() || undefined } : false);
+  // `?group=<id>` (a group's « + ») : the new session joins that group.
+  const groupWith = $derived(page.url.searchParams.get('group') || null);
+
+  // « Other folder… » : ouvre le sélecteur de dossier natif de l'OS (macOS). En cas
+  // d'échec/annulation, on retombe sur la saisie manuelle du champ texte.
+  let picking = $state(false);
+  async function chooseFolder() {
+    selected = '__custom';
+    if (picking) return;
+    picking = true;
+    try {
+      const r = await pickFolder(customCwd.trim() || undefined);
+      if (r.ok && r.data?.dir) customCwd = r.data.dir;
+    } catch (_) {
+    } finally {
+      picking = false;
+    }
+  }
+
+  // après lancement : on guette l'apparition de la session neuve (cwd + activité postérieure)
+  // pour l'ouvrir directement, comme dans une vraie interface de chat.
+  let launchAt = 0;
+  let launchCwd = null;
+  let watching = $state(false);
+  function onLaunched(dir) { launchAt = Date.now(); launchCwd = dir; watching = true; }
+  $effect(() => {
+    if (!watching) return;
+    ui.tick;
+    untrack(() => {
+      const fresh = data.sessions
+        .filter((s) => s.project === launchCwd && s.lastActivity && Date.parse(s.lastActivity) >= launchAt - 2000)
+        .sort((a, b) => String(b.lastActivity).localeCompare(String(a.lastActivity)))[0];
+      if (fresh) { watching = false; goto('/session/' + encodeURIComponent(fresh.id)); }
+    });
+  });
+</script>
+
+<div class="newsession">
+  <div class="ns-inner">
+    <button class="pane-back" onclick={() => goto('/')} title="Back"><Icon name="arrow-left" /></button>
+    <h1 class="ns-title"><Icon name="hook" size={28} /> New session</h1>
+    <p class="ns-sub">Launches a {pinfo.label} session driven by hooked{pinfo.description ? ' — ' + pinfo.description : '.'}</p>
+
+    {#if groupWith}
+      <div class="ns-group"><Icon name="sessions" size={14} /> Joins the group <b>{groupName(groupWith)}</b></div>
+    {/if}
+    {#if settings.promptLibrary?.length}
+      <div class="ns-prompts" aria-label="Prompt library">
+        {#each settings.promptLibrary as p, i (i)}
+          <button class="me-pill ns-prompt" title={p.text} onclick={() => composer?.fillText(p.text)}>
+            <span class="me-ico"><Icon name="comment" size={13} /></span> {p.name}
+          </button>
+        {/each}
+        <a class="ns-prompts-edit" href="/prompts" title="Manage the prompt library"><Icon name="pencil" size={13} /></a>
+      </div>
+    {/if}
+    <Composer bind:this={composer} newSession project={cwd} {model} {effort} {mode} {provider} worktree={worktreeSpec} {ephemeral} {onLaunched} {groupWith} />
+
+    {#if fableFallback}
+      <div class="ns-quota" role="status">
+        <Icon name="warning" size={14} />
+        <span><b>{fableQuota?.label || 'Fable'}</b> weekly limit reached{fableQuota?.resetInMin != null
+          ? ` — resets in ${fableQuota.resetInMin >= 60 ? Math.round(fableQuota.resetInMin / 60) + 'h' : fableQuota.resetInMin + 'm'}`
+          : ''}. Defaulting to <b>Opus</b> so the session doesn't fail on its first turn.</span>
+      </div>
+    {/if}
+
+    <div class="ns-grid">
+      <div class="ns-col">
+        <label class="lf-label">Project</label>
+        <input type="search" class="lf-input" placeholder="Search a project…" bind:value={search} />
+        <div class="lf-picklist" role="listbox" aria-label="Projects">
+          {#if hits.length}
+            {#each hits as [c, name, fav]}
+              {@const [hc, hbg] = hue(c)}
+              <div class="lf-pick" class:sel={selected === c} tabindex="0" role="option" aria-selected={selected === c}
+                   onclick={() => (selected = c)}
+                   onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selected = c; } }}>
+                <span class="lf-chip" style="background:{hbg}"><Icon name="folder" size={15} color={hc} /></span>
+                <span class="lf-pick-main"><span class="pn">{name}</span><span class="pp">{c}</span></span>
+                <button class="lf-star" class:on={fav} aria-pressed={fav}
+                        title={fav ? 'Remove from favorites' : 'Add to favorites'}
+                        aria-label={fav ? 'Remove from favorites' : 'Add to favorites'}
+                        onclick={(e) => { e.stopPropagation(); toggleFavorite(c); }}><Icon name="star" size={14} /></button>
+              </div>
+            {/each}
+          {:else}
+            <div class="lf-empty">No project — use "Other folder…"</div>
+          {/if}
+          <div class="lf-pick custom" class:sel={selected === '__custom'} tabindex="0" role="option" aria-selected={selected === '__custom'}
+               onclick={chooseFolder}
+               onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); chooseFolder(); } }}><span class="lf-chip" style="background:var(--accent-soft)"><Icon name="folder-open" size={15} color="var(--accent)" /></span> Other folder…</div>
+        </div>
+        {#if selected === '__custom'}
+          <div class="ns-custom-row">
+            <input class="lf-input ns-custom" placeholder="/path/to/the/project" bind:value={customCwd} />
+            <button class="ns-browse" onclick={chooseFolder} disabled={picking} title="Pick a folder with the OS file explorer">
+              {#if picking}<Icon name="queued" size={14} />{:else}<Icon name="folder-open" size={14} />{/if} Browse…
+            </button>
+          </div>
+        {/if}
+      </div>
+
+      <div class="ns-col ns-options">
+        <div class="lf-label">Options</div>
+        {#if showProviderPicker}
+        <div class="ns-provider" role="radiogroup" aria-label="Agent provider">
+          {#each providerIds as pid (pid)}
+            {@const info = providerInfo(pid, data.providerList)}
+            <button type="button" class="me-pill ns-prov-btn" class:on={provider === pid} role="radio" aria-checked={provider === pid}
+                    style={info.color ? `--prov:${info.color}` : ''} class:colored={!!info.color}
+                    onclick={() => (provider = pid)} title={info.description || info.label}>{info.label}</button>
+          {/each}
+        </div>
+        {/if}
+        {#if !isClaude}
+          {#if piOpts}
+            <div class="ns-pi-opts">
+              {#if piVisibleModels.length}
+                <select class="lf-input" bind:value={model} title="Model ({pinfo.label} catalog)">
+                  {#each piVisibleModels as id (id)}<option value={id}>{modelLabel(id)}</option>{/each}
+                </select>
+              {:else}
+                <input class="lf-input" bind:value={model} placeholder="model (agent default)" title="No model list known yet: the agent's default is used, or type an id" />
+              {/if}
+              {#if piThinking.length}
+                <select class="lf-input" bind:value={effort} title="Thinking / effort level (supported by this model)">
+                  {#each piThinking as t (t)}<option value={t}>{t}</option>{/each}
+                </select>
+              {/if}
+              {#if (piOpts.modes || []).length}
+                <select class="lf-input" bind:value={mode} title="Mode">
+                  {#each piOpts.modes as m (m.id)}<option value={m.id}>{m.label}</option>{/each}
+                </select>
+              {/if}
+            </div>
+            {#if piOpts.error}<div class="ns-wt-err"><Icon name="warning" size={13} /> {piOpts.error}</div>{/if}
+          {:else}
+            <div class="ns-pi-loading">loading {pinfo.label} options…</div>
+          {/if}
+        {:else}
+          <ModelEffort compact showMode bind:model bind:effort bind:mode onchange={() => (picked = true)} />
+        {/if}
+        {#if can(provider, 'worktree', data.providerList)}
+        <label class="me-pill ns-worktree" title="Create a git worktree on a new branch and launch the session in it">
+          <input type="checkbox" bind:checked={worktree} />
+          <span class="me-ico"><Icon name="git-branch" size={14} /></span> worktree
+        </label>
+        {/if}
+        {#if worktree && can(provider, 'worktree', data.providerList)}
+          <div class="ns-wt-row">
+            <label class="ns-wt-field">from
+              <input class="lf-input" list="ns-wt-bases" bind:value={wtBase} spellcheck="false"
+                     placeholder={bases?.defaultBase || 'default branch'} />
+            </label>
+            <label class="ns-wt-field">branch
+              <input class="lf-input" bind:value={wtBranch} spellcheck="false"
+                     placeholder={settings.worktrees?.autoName === false ? 'hooked/<random hex>' : 'named from the prompt'} />
+            </label>
+            <datalist id="ns-wt-bases">{#each bases?.branches || [] as b (b)}<option value={b}></option>{/each}</datalist>
+          </div>
+          {#if bases?.error}<div class="ns-wt-err"><Icon name="warning" size={13} /> {bases.error}</div>{/if}
+        {/if}
+        {#if can(provider, 'ephemeral', data.providerList)}
+        <label class="me-pill ns-worktree" title="{pinfo.label} archives the session once the task is done, when it is confident nothing is left to check">
+          <input type="checkbox" bind:checked={ephemeral} />
+          <span class="me-ico"><Icon name="archive" size={14} /></span> ephemeral
+        </label>
+        {/if}
+      </div>
+    </div>
+    {#if watching}<div class="ns-watch"><Icon name="queued" size={14} /> session launched — opening on first event…</div>{/if}
+  </div>
+</div>

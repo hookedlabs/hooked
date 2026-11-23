@@ -1,0 +1,467 @@
+<script>
+  import { copyText } from '#lib/clipboard.js';
+  import { onDestroy, untrack } from 'svelte';
+  import { getMcpServers, mcpAction } from '#lib/api.js';
+  import { data } from '#lib/state.svelte.js';
+  import { providerInfo } from '#lib/providers.js';
+  import Icon from './Icon.svelte';
+
+  // MCP scopes are per-directory, so the lens is pinned to the session's own project — there is
+  // no picker to get wrong. The provider's engine picks the flavour: 'pi' = pi's mcp.json (HTTP
+  // health check only, no OAuth / logout actions, which are Claude CLI ones), none = the agent
+  // keeps its MCP config to itself (ACP agents get hooked's own server injected at launch).
+  let { project = '', provider = 'claude' } = $props();
+  const kind = $derived(providerInfo(provider, data.providerList).mcpKind ?? (provider === 'claude' ? 'claude' : null));
+  const isPi = $derived(kind === 'pi');
+  const agentLbl = $derived(providerInfo(provider, data.providerList).label);
+
+  let res = $state(null);          // { cwd, servers, diagnostics, error }
+  let loading = $state(true);
+  let busy = $state('');           // name of the server a logout/detail call is running for
+  let details = $state({});        // name -> detail fields, lazily fetched
+  let open = $state(null);         // name of the expanded row
+  let login = $state(null);        // { id, name, url, done, needsPaste, output, exitCode }
+  let redirect = $state('');
+  let notice = $state('');
+  let poll = null;
+  // Édition pi : formulaire add/edit (pi n'a pas de `pi mcp add`, on édite les mcp.json).
+  let editor = $state(null);        // { name, scope, json, originalName } | null
+  let editorError = $state('');
+
+  const RANK = { legacy: 0, needs_auth: 0, failed: 1, pending: 2, configured: 2, connected: 3, disabled: 4 };
+  // Anything needing a human first: this lens exists to fix broken auth, not to admire what works.
+  const servers = $derived([...(res?.servers || [])]
+    .sort((a, b) => (RANK[a.state] ?? 9) - (RANK[b.state] ?? 9) || a.name.localeCompare(b.name)));
+  const broken = $derived(servers.filter((s) => s.state === 'needs_auth' || s.state === 'failed').length);
+  const legacy = $derived(servers.filter((s) => s.state === 'legacy'));
+
+  const STATE_UI = {
+    connected: { icon: 'check', color: 'var(--success)', label: 'Connected' },
+    needs_auth: { icon: 'warning', color: 'var(--warn)', label: 'Needs authentication' },
+    failed: { icon: 'close', color: 'var(--attention)', label: 'Failed' },
+    pending: { icon: 'clock', color: 'var(--muted)', label: 'Pending approval' },
+    configured: { icon: 'dot', color: 'var(--muted)', label: 'Configured' },
+    disabled: { icon: 'idle', color: 'var(--muted)', label: 'Disabled for this project' },
+    legacy: { icon: 'warning', color: 'var(--warn)', label: 'Old config.toml, ignored by pi 1.6' },
+  };
+  const stateUi = (s) => STATE_UI[s] || { icon: 'dot', color: 'var(--muted)', label: s };
+
+  // Paints the last known list at once, then waits for the live health check, which can take
+  // 30 s when a server is unreachable. Pi: no cache, first the config alone, then the
+  // HTTP health check (`check=1`).
+  async function load(dir = project) {
+    loading = true;
+    open = null;
+    details = {};
+    const hit = await getMcpServers(dir, !isPi, provider).catch(() => null);
+    if (dir !== project) return;
+    if (hit) res = hit;
+    else if (res?.cwd !== dir) res = null;
+    let fresh;
+    try { fresh = await getMcpServers(dir, false, provider, isPi); } catch (_) { fresh = { servers: [], diagnostics: [], error: 'request failed' }; }
+    if (dir !== project) return;
+    res = fresh;
+    loading = false;
+  }
+
+  async function toggleDetails(name) {
+    if (open === name) { open = null; return; }
+    open = name;
+    if (details[name]) return;
+    busy = name;
+    const r = await mcpAction({ action: 'get', cwd: project, name, provider });
+    if (r.ok) details = { ...details, [name]: isPi ? r.data : r.data.detail };
+    busy = '';
+  }
+
+  // ---------- gestion des serveurs pi (mcp.json) ----------
+
+  function openEditor(s = null) {
+    editorError = '';
+    if (s) {
+      const d = details[s.name];
+      const raw = d?.raw || { ...(d?.url ? { url: d.url, type: s.transport } : { command: d?.command, args: d?.args, env: d?.env }), ...(d?.headers ? { headers: d.headers } : {}), ...(s.enabled === false ? { enabled: false } : {}) };
+      editor = { name: s.name, scope: s.scope, originalName: s.name, json: JSON.stringify(raw, null, 2) };
+    } else {
+      editor = { name: '', scope: 'project', originalName: null, json: '{\n  "command": "…",\n  "args": []\n}\n' };
+    }
+  }
+
+  async function saveEditor() {
+    if (!editor) return;
+    editorError = '';
+    let config;
+    try { config = JSON.parse(editor.json); } catch (e) { editorError = `Invalid JSON: ${e.message}`; return; }
+    busy = editor.originalName || editor.name;
+    const r = await mcpAction({ action: 'save', cwd: project, name: editor.name, scope: editor.scope, provider, config });
+    busy = '';
+    if (!r.ok) { editorError = r.data?.error || 'Save failed.'; return; }
+    if (editor.originalName && editor.originalName !== editor.name) {
+      await mcpAction({ action: 'remove', cwd: project, name: editor.originalName, scope: editor.scope, provider });
+    }
+    editor = null;
+    notice = `Saved ${r.data.name} in ${r.data.scope} scope (${r.data.file}).`;
+    await load();
+  }
+
+  async function removeServer(s) {
+    if (!confirm(`Remove MCP server “${s.name}” from ${s.scope} scope?`)) return;
+    busy = s.name;
+    const r = await mcpAction({ action: 'remove', cwd: project, name: s.name, scope: s.scope, provider });
+    busy = '';
+    notice = r.ok ? `Removed ${s.name} (${r.data.file}).` : (r.data?.error || `Remove failed for ${s.name}.`);
+    await load();
+  }
+
+  async function toggleEnabled(s) {
+    busy = s.name;
+    const d = details[s.name];
+    const raw = d?.raw || {};
+    const config = { ...raw, enabled: s.state !== 'disabled' ? false : undefined };
+    if (config.enabled === undefined) delete config.enabled;
+    const r = await mcpAction({ action: 'save', cwd: project, name: s.name, scope: s.scope, provider, config });
+    busy = '';
+    notice = r.ok ? `${s.name} ${s.state === 'disabled' ? 'enabled' : 'disabled'}.` : (r.data?.error || 'Toggle failed.');
+    await load();
+  }
+
+  // Migrates the [[mcp.servers]] of the old ~/.pi/config.toml to ~/.pi/agent/mcp.json.
+  async function migrateLegacy() {
+    busy = 'legacy';
+    const r = await mcpAction({ action: 'migrate-legacy', cwd: project, provider });
+    busy = '';
+    notice = r.ok && r.data.migrated?.length
+      ? `Migrated ${r.data.migrated.length} server(s) to ${r.data.file}: ${r.data.migrated.join(', ')}.`
+      : (r.ok ? 'Nothing to migrate.' : (r.data?.error || 'Migration failed.'));
+    await load();
+  }
+
+  async function logout(name) {
+    busy = name;
+    const r = await mcpAction({ action: 'logout', cwd: project, name });
+    busy = '';
+    notice = r.ok ? `Cleared credentials for ${name}.` : `Logout failed for ${name}.`;
+    await load();
+  }
+
+  function stopPoll() { if (poll) { clearInterval(poll); poll = null; } }
+
+  async function reauth(name) {
+    notice = '';
+    redirect = '';
+    login = { id: null, name, url: null, done: false, needsPaste: false, output: '', starting: true };
+    const r = await mcpAction({ action: 'login', cwd: project, name });
+    if (!r.ok) { login = null; notice = r.data?.error || `Could not start login for ${name}.`; return; }
+    login = r.data.login;
+    // The CLI holds the flow open until the OAuth callback lands (or the redirect URL is pasted),
+    // so the page has to watch that process rather than the login call's return value.
+    stopPoll();
+    poll = setInterval(async () => {
+      if (!login?.id) return;
+      const s = await mcpAction({ action: 'login-status', id: login.id });
+      if (!s.ok) { stopPoll(); return; }
+      login = s.data.login;
+      if (login.done) { stopPoll(); await load(); }
+    }, 1500);
+  }
+
+  async function sendRedirect() {
+    if (!login?.id || !redirect.trim()) return;
+    const r = await mcpAction({ action: 'login-input', id: login.id, text: redirect });
+    redirect = '';
+    if (r.ok) login = r.data.login;
+  }
+
+  async function cancelLogin() {
+    stopPoll();
+    if (login?.id) await mcpAction({ action: 'login-cancel', id: login.id });
+    login = null;
+    await load();
+  }
+
+  function closeLogin() { stopPoll(); login = null; }
+
+  // SessionDetail swaps the `id` prop instead of remounting, so the lens has to refetch when the
+  // project underneath it changes.
+  $effect(() => {
+    const dir = project;  // tracked dep read BEFORE any guard (Svelte 5 trap)
+    untrack(() => { stopPoll(); login = null; load(dir); });
+  });
+  onDestroy(stopPoll);
+</script>
+
+<div class="mcp">
+  <div class="mcp-head">
+    <div>
+      <h2>MCP</h2>
+      <p class="sub">
+        {#if !kind}
+          {agentLbl} keeps its MCP configuration to itself: hooked cannot list it. hooked's own MCP
+          server is handed to every session it launches.
+        {:else if isPi}
+          Servers {agentLbl} can reach from <code>{project || 'the user scope'}</code> (config
+          <code>~/.pi/agent/mcp.json</code> + <code>.pi/mcp.json</code>), HTTP health-checked live.
+          Stdio servers stay « configured ». Add, edit, enable, disable or remove them here.
+        {:else}
+          Servers Claude Code can reach from <code>{project || 'the user scope'}</code>, health-checked
+          live. Re-authenticate one here instead of running <code>/mcp</code> in a terminal.
+        {/if}
+      </p>
+    </div>
+    <div class="count" class:bad={broken > 0}>{broken > 0 ? `${broken} to fix` : servers.length}</div>
+  </div>
+
+  <div class="bar">
+    <button class="btn" onclick={() => load()} disabled={loading}>
+      <Icon name={loading ? 'queued' : 'refresh'} size={14} /> {loading ? 'Checking…' : 'Refresh'}
+    </button>
+    {#if isPi}
+      <button class="btn" onclick={() => openEditor()} disabled={!!login}>
+        <Icon name="plus" size={14} /> Add server
+      </button>
+    {/if}
+  </div>
+
+  {#if isPi && editor}
+    <div class="editor">
+      <div class="auth-head">
+        <strong><Icon name="pencil" size={14} /> {editor.originalName ? `Edit “${editor.originalName}”` : 'Add an MCP server'}</strong>
+        <button class="link" onclick={() => { editor = null; }}>Close</button>
+      </div>
+      <div class="ed-grid">
+        <label class="ed-field">Name
+          <input class="pick" bind:value={editor.name} placeholder="my-server" />
+        </label>
+        <label class="ed-field">Scope
+          <select class="pick" bind:value={editor.scope}>
+            <option value="project">Project (.pi/mcp.json)</option>
+            <option value="user">User (~/.pi/agent/mcp.json)</option>
+          </select>
+        </label>
+      </div>
+      <p class="sub">Config JSON — stdio: <code>{"command","args","env"}</code> · http: <code>{"url","headers","type"}</code> · <code>"enabled": false</code> to disable.</p>
+      <textarea class="ed-json" bind:value={editor.json} spellcheck="false"></textarea>
+      {#if editorError}<p class="sub" style="color:var(--attention)">{editorError}</p>{/if}
+      <div class="urlrow">
+        <button class="btn" onclick={saveEditor} disabled={!editor.name.trim() || busy === editor.name}>
+          <Icon name="check" size={14} /> Save
+        </button>
+        <button class="link" onclick={() => { editor = null; }}>Cancel</button>
+      </div>
+    </div>
+  {/if}
+
+  {#if notice}
+    <p class="notice">{notice}</p>
+  {/if}
+
+  {#if isPi && legacy.length}
+    <div class="legacy">
+      <span>
+        <Icon name="warning" size={14} color="var(--warn)" />
+        {legacy.length} server(s) in an old <code>config.toml</code>: pi 1.6 no longer reads it, so they are inactive.
+      </span>
+      <button class="btn" onclick={migrateLegacy} disabled={busy === 'legacy'}>
+        <Icon name="refresh" size={14} /> Migrer vers <code>~/.pi/agent/mcp.json</code>
+      </button>
+    </div>
+  {/if}
+
+  {#if res?.error}
+    <p class="empty">{res.error}</p>
+  {:else if loading && !res}
+    <p class="empty">Checking MCP server health…</p>
+  {:else if !servers.length}
+    <p class="empty">No MCP server configured for this project.</p>
+  {:else}
+    <div class="list">
+      {#each servers as s (s.name)}
+        {@const ui = stateUi(s.state)}
+        <div class="card" class:off={s.state === 'disabled'} style="--st:{ui.color}">
+          <div class="row">
+            <span class="st" title={s.status}><Icon name={ui.icon} size={15} color={ui.color} /></span>
+            <div class="idcol">
+              <div class="name">
+                {s.name}
+                <span class="chip">{s.scopeLabel}</span>
+                <span class="chip">{s.transport}</span>
+              </div>
+              <div class="target" title={s.target}>{s.target}</div>
+            </div>
+            <div class="acts">
+              {#if !isPi && s.authable}
+                <button class="btn" onclick={() => reauth(s.name)} disabled={!!login && !login.done}>
+                  <Icon name="lock" size={14} /> {s.state === 'connected' ? 'Reauth' : 'Authenticate'}
+                </button>
+                {#if s.state === 'connected'}
+                  <button class="btn" onclick={() => logout(s.name)} disabled={busy === s.name}>Logout</button>
+                {/if}
+              {/if}
+              {#if isPi}
+                <button class="btn" onclick={() => toggleEnabled(s)} disabled={busy === s.name || !!editor}>
+                  {s.state === 'disabled' ? 'Enable' : 'Disable'}
+                </button>
+                <button class="btn ghost" onclick={async () => { if (!details[s.name]) await toggleDetails(s.name); openEditor(s); }} title="Edit" disabled={busy === s.name}>
+                  <Icon name="pencil" size={14} />
+                </button>
+                {#if s.state !== 'legacy'}
+                  <button class="btn ghost" onclick={() => removeServer(s)} title="Remove" disabled={busy === s.name}>
+                    <Icon name="trash" size={14} />
+                  </button>
+                {/if}
+              {/if}
+              <button class="btn ghost" onclick={() => toggleDetails(s.name)} title="Details">
+                <Icon name={open === s.name ? 'chevron-down' : 'chevron-right'} size={14} />
+              </button>
+            </div>
+          </div>
+          {#if login?.name === s.name}
+            <div class="auth">
+              <div class="auth-head">
+                <strong><Icon name="lock" size={14} /> Authorize “{login.name}”</strong>
+                <button class="link" onclick={closeLogin}>Close</button>
+              </div>
+              {#if login.starting}
+                <p class="sub">Starting the login flow…</p>
+              {:else if login.done && login.outOfBand && login.url}
+                <p class="sub">Approve the connection on claude.ai, then hit Refresh:</p>
+                <div class="urlrow">
+                  <a class="url" href={login.url} target="_blank" rel="noreferrer noopener">{login.url}</a>
+                  <button class="btn" onclick={() => copyText(login.url)}>
+                    <Icon name="copy" size={14} /> Copy
+                  </button>
+                </div>
+                <p class="sub">The connector reports as authenticated once claude.ai has it — this page will not notice on its own.</p>
+              {:else if login.done}
+                <p class="sub">
+                  {login.exitCode === 0 ? 'Login flow finished. The list has been refreshed.' : 'Login flow ended before completing.'}
+                </p>
+              {:else if login.url}
+                <p class="sub">Open this URL in your browser and approve the connection:</p>
+                <div class="urlrow">
+                  <a class="url" href={login.url} target="_blank" rel="noreferrer noopener">{login.url}</a>
+                  <button class="btn" onclick={() => copyText(login.url)}>
+                    <Icon name="copy" size={14} /> Copy
+                  </button>
+                </div>
+                {#if login.needsPaste}
+                  <p class="sub">This server finishes the flow locally. Paste the URL you were redirected to:</p>
+                  <div class="urlrow">
+                    <input class="pick" bind:value={redirect} placeholder="http://localhost:…/callback?code=…"
+                           onkeydown={(e) => e.key === 'Enter' && sendRedirect()} />
+                    <button class="btn" onclick={sendRedirect} disabled={!redirect.trim()}>Submit</button>
+                  </div>
+                {:else}
+                  <p class="sub waiting"><Icon name="queued" size={13} /> Waiting for authorization…</p>
+                {/if}
+              {:else}
+                <p class="sub">No authorization URL was produced. Raw output:</p>
+              {/if}
+              {#if login.output && (login.done ? login.exitCode !== 0 : !login.url)}
+                <pre class="raw">{login.output}</pre>
+              {/if}
+              {#if !login.done}<button class="link danger" onclick={cancelLogin}>Cancel</button>{/if}
+            </div>
+          {/if}
+          {#if open === s.name}
+            <div class="det">
+              {#if busy === s.name && !details[s.name]}
+                <span class="sub">Loading…</span>
+              {:else if details[s.name]}
+                {@const d = details[s.name]}
+                {#if isPi}
+                  {#each [
+                    ['Scope', d.scopeLabel || d.scope],
+                    ['State', d.state],
+                    ['Transport', d.transport],
+                    ['URL', d.url],
+                    ['Command', d.command],
+                    ['Args', d.args ? JSON.stringify(d.args) : null],
+                    ['Environment', d.env ? JSON.stringify(d.env) : null],
+                    ['Headers', d.headers ? JSON.stringify(d.headers) : null],
+                    ['Enabled', d.enabled === false ? 'false' : 'true'],
+                  ] as [k, v]}
+                    {#if v}<div class="dl"><span>{k}</span><code>{v}</code></div>{/if}
+                  {/each}
+                {:else}
+                  {#each [['Scope', d.scopeLabel], ['Status', d.status], ['Type', d.type], ['URL', d.url], ['Command', d.command], ['Args', d.args], ['Environment', d.env]] as [k, v]}
+                    {#if v}<div class="dl"><span>{k}</span><code>{v}</code></div>{/if}
+                  {/each}
+                {/if}
+              {/if}
+            </div>
+          {/if}
+        </div>
+      {/each}
+    </div>
+  {/if}
+
+  {#if res?.diagnostics?.length}
+    <div class="diag">
+      <strong><Icon name="warning" size={14} color="var(--warn)" /> Config diagnostics</strong>
+      <pre>{res.diagnostics.join('\n')}</pre>
+    </div>
+  {/if}
+</div>
+
+<style>
+  .mcp { padding: 10px 0 60px; }
+  .mcp-head { display: flex; align-items: flex-start; gap: 16px; margin-bottom: 18px; }
+  .mcp-head > div:first-child { flex: 1 1 auto; }
+  h2 { font-size: var(--t-title); line-height: var(--lh-title); margin: 0 0 4px; letter-spacing: -.01em; }
+  .sub { margin: 0; color: var(--muted); font-size: var(--t-ui); line-height: 1.5; }
+  .sub code { background: var(--bg3); padding: 1px 5px; border-radius: 5px; font-size: var(--t-meta); }
+  .count { flex: none; font-weight: 700; font-size: var(--t-title); line-height: var(--lh-title); background: var(--bg2); border: 1px solid var(--border); border-radius: 12px; padding: 8px 14px; color: var(--accent); }
+  .count.bad { color: var(--warn); border-color: var(--warn); }
+
+  .bar { display: flex; gap: 8px; margin: 0 0 16px; flex-wrap: wrap; }
+  .pick { flex: 1 1 260px; min-width: 0; padding: 9px 13px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg2); color: var(--text); font-size: var(--t-body); }
+  .pick:focus { outline: none; border-color: var(--accent); }
+  .btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg2); color: var(--text); font-size: var(--t-ui); font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .btn:hover:not(:disabled) { background: var(--hover); }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .btn.ghost { border-color: transparent; background: none; color: var(--muted); }
+  .link { background: none; border: none; color: var(--muted); font-size: var(--t-ui); cursor: pointer; padding: 0; text-decoration: underline; }
+  .link.danger { color: var(--attention); margin-top: 10px; }
+
+  .notice { margin: 0 0 14px; padding: 9px 12px; border-radius: 9px; background: var(--bg2); border: 1px solid var(--border); color: var(--muted); font-size: var(--t-ui); }
+  .empty { color: var(--muted); text-align: center; padding: 40px 0; }
+
+  .editor { margin: 0 0 16px; padding: 12px 13px; border: 1px solid var(--accent); border-radius: 10px; background: color-mix(in srgb, var(--accent) 6%, var(--bg2)); }
+  .ed-grid { display: flex; gap: 10px; margin: 8px 0; flex-wrap: wrap; }
+  .ed-field { display: flex; flex-direction: column; gap: 4px; font-size: var(--t-meta); color: var(--muted); flex: 1 1 180px; }
+  .ed-json { width: 100%; min-height: 140px; margin-top: 8px; padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg3); color: var(--text); font-family: var(--mono); font-size: var(--t-meta); resize: vertical; box-sizing: border-box; }
+  .ed-json:focus { outline: none; border-color: var(--accent); }
+
+  .auth { border-top: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 6%, var(--bg2)); padding: 12px 13px; }
+  .auth-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .auth-head strong { display: inline-flex; align-items: center; gap: 7px; font-size: var(--t-body); }
+  .urlrow { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
+  .url { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; font-family: var(--mono); font-size: var(--t-meta); color: var(--accent); }
+  .waiting { display: inline-flex; align-items: center; gap: 6px; }
+  .raw { margin: 8px 0 0; padding: 10px; background: var(--bg3); border-radius: 8px; font-family: var(--mono); font-size: var(--t-meta); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow-y: auto; color: var(--muted); }
+
+  .list { display: flex; flex-direction: column; gap: 8px; }
+  .card { border: 1px solid color-mix(in srgb, var(--st) 42%, var(--border)); border-radius: 10px; background: var(--bg2); overflow: hidden; }
+  .card.off { opacity: .6; }
+  .row { display: flex; align-items: center; gap: 11px; padding: 11px 13px; }
+  .st { flex: none; display: inline-flex; }
+  .idcol { flex: 1 1 auto; min-width: 0; }
+  .name { display: flex; align-items: center; gap: 7px; font-weight: 650; font-size: var(--t-body); flex-wrap: wrap; }
+  .chip { font-weight: 600; font-size: var(--t-micro); text-transform: uppercase; letter-spacing: .03em; color: var(--muted); background: var(--bg3); border-radius: 999px; padding: 2px 7px; }
+  .target { color: var(--muted); font-family: var(--mono); font-size: var(--t-meta); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .acts { flex: none; display: flex; gap: 6px; align-items: center; }
+
+  .det { border-top: 1px solid var(--border); padding: 10px 13px; display: flex; flex-direction: column; gap: 5px; }
+  .dl { display: flex; gap: 10px; font-size: var(--t-meta); }
+  .dl span { flex: none; width: 92px; color: var(--muted); }
+  .dl code { font-family: var(--mono); font-size: var(--t-meta); overflow-wrap: anywhere; }
+
+  .legacy { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 14px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--warn) 50%, var(--border)); border-radius: 10px; background: var(--warn-soft); font-size: var(--t-ui); color: var(--text); }
+  .legacy span { display: inline-flex; align-items: center; gap: 7px; flex: 1 1 320px; }
+  .legacy code { background: var(--bg3); padding: 1px 5px; border-radius: 5px; font-size: var(--t-meta); }
+
+  .diag { margin-top: 20px; border: 1px solid color-mix(in srgb, var(--warn) 50%, var(--border)); border-radius: 10px; background: var(--warn-soft); padding: 12px 14px; }
+  .diag strong { display: inline-flex; align-items: center; gap: 7px; font-size: var(--t-ui); }
+  .diag pre { margin: 8px 0 0; font-family: var(--mono); font-size: var(--t-meta); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }
+</style>
