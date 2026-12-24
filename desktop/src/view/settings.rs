@@ -3092,11 +3092,25 @@ pub fn toc(s: &Hooked, k: &Kit) -> El {
         };
         let mut r = SidebarRow::new(label).icon(icon).selected(selected);
         if key == "extensions" {
-            r = r.trailing(
+            // The updates waiting, when there are some; else how many extensions there are.
+            let updates = s
+                .ext
+                .list
+                .iter()
+                .filter(|e| e.update_to().is_some())
+                .count();
+            r = r.trailing(if updates > 0 {
+                super::pill(
+                    k,
+                    format!("{updates} update{}", if updates == 1 { "" } else { "s" }),
+                    k.c.info.fg,
+                    k.c.info.bg,
+                )
+            } else {
                 text(s.ext.list.len().to_string())
                     .font(k.ty.text_xsmall)
-                    .color(k.c.text_faint),
-            );
+                    .color(k.c.text_faint)
+            });
         }
         sb = sb.child(
             r.on_select(move |s: &mut Hooked, _: &mut Tx| s.open_settings_page(i))

@@ -13,7 +13,7 @@ use crate::app::Hooked;
 use crate::extensions::{ExtInfo, icon_named, in_scope, intern};
 use crate::icons;
 
-const SCOPES: [&str; 4] = ["All", "On", "Off", "From git"];
+const SCOPES: [&str; 5] = ["All", "On", "Off", "From git", "Updates"];
 const TEMPLATE: &str = "https://github.com/hookedlabs/hooked-extension-template";
 const WIDTH: f32 = 1000.0;
 
@@ -65,7 +65,7 @@ fn switch(k: &Kit, e: &ExtInfo) -> El {
         .key(format!("ext-switch-{id}"))
 }
 
-fn ext_row(k: &Kit, e: &ExtInfo) -> El {
+fn ext_row(s: &Hooked, k: &Kit, e: &ExtInfo) -> El {
     let id = intern(&e.id);
     let mut sub = vec![e.description.clone()];
     if e.source == "installed" {
@@ -107,6 +107,16 @@ fn ext_row(k: &Kit, e: &ExtInfo) -> El {
             k.c.danger.fg,
         ));
     }
+    if let Some(why) = e.update.as_ref().and_then(|u| u["error"].as_str()) {
+        info = info.child(small(
+            k,
+            format!("Could not check for updates: {why}"),
+            k.c.text_faint,
+        ));
+    }
+    let update = e
+        .update_to()
+        .map(|to| update_button(s, k, e, to, ControlSize::Small));
     row()
         .key(format!("ext-row-{id}"))
         .w_full()
@@ -123,8 +133,114 @@ fn ext_row(k: &Kit, e: &ExtInfo) -> El {
                 .into_iter()
                 .map(|b| pill(k, b, k.c.text_muted, k.c.layer_02)),
         )
+        .children(update)
         .child(switch(k, e))
         .child(glyph(&icons::CHEVRON_RIGHT, 14.0, k.c.icon_muted))
+}
+
+/// "Update to v1.1.0": moves this extension to its update, on the service.
+fn update_button(s: &Hooked, k: &Kit, e: &ExtInfo, to: String, size: ControlSize) -> El {
+    let id = intern(&e.id);
+    Button::new(if s.ext.updating {
+        "Updating…".to_string()
+    } else {
+        format!("Update to {to}")
+    })
+    .icon(&icons::REFRESH)
+    .variant(ButtonVariant::Contrast)
+    .control_size(size)
+    .disabled(s.ext.updating || s.ext.installing)
+    .on_press(move |s: &mut Hooked| s.update_extensions(vec![id.to_string()]))
+    .build(k)
+    .key(format!("ext-update-{id}"))
+}
+
+/// Above the list: when the repositories were last read, a button to read them again, and one to
+/// apply every update.
+fn updates_bar(s: &Hooked, k: &Kit) -> Option<El> {
+    let git = s
+        .ext
+        .list
+        .iter()
+        .filter(|e| {
+            e.source == "installed" && e.origin.as_ref().is_some_and(|o| o["repo"].is_string())
+        })
+        .count();
+    if git == 0 {
+        return None;
+    }
+    let n = s
+        .ext
+        .list
+        .iter()
+        .filter(|e| e.update_to().is_some())
+        .count();
+    let checked = s.ext.updates_checked_at.as_deref().map_or_else(
+        || "Not checked yet".to_string(),
+        |at| {
+            format!(
+                "Checked {}",
+                crate::fmt::ago_short(Some(at), crate::fmt::now_ms())
+            )
+        },
+    );
+    let label = match n {
+        0 => format!("Every extension from git is up to date · {checked}"),
+        1 => format!("1 update available · {checked}"),
+        n => format!("{n} updates available · {checked}"),
+    };
+    let check = Button::new(if s.ext.updating {
+        "Checking…"
+    } else {
+        "Check for updates"
+    })
+    .icon(&icons::REFRESH)
+    .variant(ButtonVariant::Outline)
+    .control_size(ControlSize::Small)
+    .disabled(s.ext.updating)
+    .on_press(|s: &mut Hooked| s.check_extension_updates())
+    .build(k)
+    .key("ext-check-updates");
+    let all = (n > 1).then(|| {
+        Button::new(format!("Update all ({n})"))
+            .variant(ButtonVariant::Contrast)
+            .control_size(ControlSize::Small)
+            .disabled(s.ext.updating || s.ext.installing)
+            .on_press(|s: &mut Hooked| s.update_extensions(Vec::new()))
+            .build(k)
+            .key("ext-update-all")
+    });
+    Some(
+        row()
+            .key("ext-updates")
+            .w_full()
+            .px(16.0)
+            .py(10.0)
+            .gap(10.0)
+            .center_y()
+            .radius(k.radius.lg)
+            .fill(if n > 0 { k.c.info.bg } else { k.c.layer_01 })
+            .border(
+                1.0,
+                if n > 0 {
+                    k.c.info.border
+                } else {
+                    k.c.border_weak
+                },
+            )
+            .child(glyph(
+                &icons::REFRESH,
+                14.0,
+                if n > 0 { k.c.info.fg } else { k.c.icon_muted },
+            ))
+            .child(
+                small(k, label, if n > 0 { k.c.text_base } else { k.c.text_muted })
+                    .grow(1.0)
+                    .min_w(0.0),
+            )
+            .child(check)
+            .children(all),
+    )
 }
 
 fn group(k: &Kit, key: &str, title: String, rows: Vec<El>) -> El {
@@ -190,14 +306,15 @@ fn list(s: &Hooked, k: &Kit) -> El {
                     format!("{} extensions · {on} on", e.list.len()),
                     k.c.text_faint,
                 )),
-        );
+        )
+        .children(updates_bar(s, k));
     let (git, bundled): (Vec<_>, Vec<_>) = shown.into_iter().partition(|x| x.source == "installed");
     if !git.is_empty() {
         body = body.child(group(
             k,
             "ext-git",
             format!("FROM GIT · {}", git.len()),
-            git.iter().map(|x| ext_row(k, x)).collect(),
+            git.iter().map(|x| ext_row(s, k, x)).collect(),
         ));
     }
     if !bundled.is_empty() {
@@ -205,7 +322,7 @@ fn list(s: &Hooked, k: &Kit) -> El {
             k,
             "ext-bundled",
             format!("BUNDLED WITH HOOKED · {}", bundled.len()),
-            bundled.iter().map(|x| ext_row(k, x)).collect(),
+            bundled.iter().map(|x| ext_row(s, k, x)).collect(),
         ));
     }
     if git.is_empty() && bundled.is_empty() {
@@ -273,30 +390,9 @@ fn detail(s: &Hooked, k: &Kit, e: &ExtInfo) -> El {
             .build(k)
             .key("ext-open-page")
     });
-    let update = (e.source == "installed"
-        && e.origin.as_ref().is_some_and(|o| o["repo"].is_string()))
-    .then(|| {
-        // From a tag, Update moves to the newer release; from a branch, to its newest commit.
-        let newer = s.newer_version(id);
-        let label = match (&newer, s.ext.installing) {
-            (_, true) => "Updating…".to_string(),
-            (Some(v), false) => format!("Update to {v}"),
-            (None, false) => "Update".to_string(),
-        };
-        let variant = if newer.is_some() {
-            ButtonVariant::Contrast
-        } else {
-            ButtonVariant::Outline
-        };
-        Button::new(label)
-            .icon(&icons::REFRESH)
-            .variant(variant)
-            .control_size(ControlSize::Regular)
-            .disabled(s.ext.installing)
-            .on_press(move |s: &mut Hooked| s.update_extension(id, newer.as_deref()))
-            .build(k)
-            .key("ext-update")
-    });
+    let update = e
+        .update_to()
+        .map(|to| update_button(s, k, e, to, ControlSize::Regular));
     let head = row()
         .w_full()
         .gap(14.0)
@@ -384,11 +480,9 @@ fn detail(s: &Hooked, k: &Kit, e: &ExtInfo) -> El {
         },
     };
     if let Some(r) = e.origin.as_ref().and_then(|o| o["ref"].as_str()) {
-        let note = match (s.newer_version(id), s.ext.origin_versions.get(id)) {
+        let note = match (e.update_to(), s.ext.updates_checked_at.is_some()) {
             (Some(v), _) => format!(" · {v} is available"),
-            (None, Some(v)) if v["latest"].as_str() == Some(r) => {
-                " · the latest release".to_string()
-            }
+            (None, true) if e.update.is_none() => " · up to date".to_string(),
             _ => String::new(),
         };
         facts.push(fact(k, "Version", format!("{r}{note}")));

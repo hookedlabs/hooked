@@ -125,6 +125,38 @@ describe('listVersions', () => {
   });
 });
 
+describe('updates', () => {
+  const hello = () => ext.listExtensions().extensions.find((e) => e.id === 'hello');
+
+  it('offers the newer release to an extension installed from a version tag, and applies it', async () => {
+    await ext.installExtension({ ...SRC, ref: 'v1.2.0', id: 'hello' });
+    await ext.checkUpdates({ force: true });
+    expect(hello().update).toMatchObject({ kind: 'release', to: 'v1.10.0' });
+    expect(ext.listExtensions().updatesCheckedAt).toEqual(expect.any(String));
+    const [r] = await ext.applyUpdates([]);
+    expect(r).toMatchObject({ id: 'hello', ok: true, to: 'v1.10.0' });
+    expect(hello().origin.ref).toBe('v1.10.0');
+    expect(hello().update).toBeNull();
+  });
+
+  it('a pre-release newer than the latest release is not an update, and is not offered one', async () => {
+    await ext.installExtension({ ...SRC, ref: 'v2.0.0-rc.1', id: 'hello' });
+    await ext.checkUpdates({ force: true });
+    expect(hello().update).toBeNull();
+  });
+
+  it('offers the newest commit to an extension that follows a branch', async () => {
+    await ext.installExtension({ ...SRC, ref: 'main', id: 'hello' });
+    editManifest({ version: '1.11.0' });
+    git('commit', '--quiet', '-am', 'on main');
+    await ext.checkUpdates({ force: true });
+    expect(hello().update).toMatchObject({ kind: 'branch', to: 'main', commit: git('rev-parse', 'HEAD') });
+    expect(await ext.applyUpdates(['hello'])).toEqual([expect.objectContaining({ id: 'hello', ok: true })]);
+    expect(hello()).toMatchObject({ version: '1.11.0', update: null });
+    expect(await ext.applyUpdates(['hello'])).toEqual([{ id: 'hello', ok: false, error: 'no update' }]);
+  });
+});
+
 describe('canInstallExtensions', () => {
   const local = { host: 'localhost:4123' };
   it('refuses a request another site sent, whatever the mode', () => {

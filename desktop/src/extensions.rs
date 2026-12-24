@@ -52,11 +52,24 @@ pub struct ExtInfo {
     pub errors: Vec<Value>,
     /// The tools it gives the sessions hooked drives.
     pub tools: Vec<String>,
+    /// Installed from git: what it can move to (`{ kind, to, commit }`), or `{ error }` when the
+    /// service could not read its repository.
+    pub update: Option<Value>,
     /// The count it shows next to its page (`ctx.setBadge`), while it runs.
     pub badge: Option<Value>,
 }
 
 impl ExtInfo {
+    /// The version an update moves it to: a release, or its branch at a newer commit.
+    pub fn update_to(&self) -> Option<String> {
+        let u = self.update.as_ref()?;
+        let to = u["to"].as_str()?;
+        Some(match (u["kind"].as_str(), u["commit"].as_str()) {
+            (Some("branch"), Some(c)) => format!("{to} @ {}", c.get(..7).unwrap_or(c)),
+            _ => to.to_string(),
+        })
+    }
+
     pub fn badge_count(&self) -> Option<usize> {
         self.badge.as_ref()?["count"]
             .as_u64()
@@ -138,10 +151,12 @@ pub struct ExtState {
     pub preview: Option<(Value, Value)>,
     /// The versions of the repository typed in the dialog (`POST /api/extensions/versions`).
     pub versions: Option<Value>,
-    /// The versions of the repositories of extensions installed from git, by extension id.
-    pub origin_versions: HashMap<String, Value>,
-    /// The Extensions page: its filter, its scope (all, on, off, from git) and the extension shown
-    /// in detail.
+    /// When the service last read the repositories of extensions installed from git, and whether a
+    /// check or an update of several extensions is running.
+    pub updates_checked_at: Option<String>,
+    pub updating: bool,
+    /// The Extensions page: its filter, its scope (all, on, off, from git, updates) and the
+    /// extension shown in detail.
     pub query: rune::TextEdit,
     pub scope: usize,
     pub detail: Option<String>,
@@ -155,23 +170,8 @@ pub fn default_version(v: &Value) -> Option<String> {
         .map(str::to_string)
 }
 
-/// The latest release when `current` is an older tag of the same list (newest first), else None:
-/// an extension that follows a branch is updated on that branch.
-pub fn newer_release(v: &Value, current: &str) -> Option<String> {
-    let latest = v["latest"].as_str()?;
-    let tags: Vec<&str> = v["tags"]
-        .as_array()?
-        .iter()
-        .filter_map(|t| t["name"].as_str())
-        .collect();
-    let (at, now) = (
-        tags.iter().position(|t| *t == latest)?,
-        tags.iter().position(|t| *t == current)?,
-    );
-    (at < now).then(|| latest.to_string())
-}
-
-/// What the Extensions page shows in a scope: 0 all, 1 on, 2 off, 3 installed from git.
+/// What the Extensions page shows in a scope: 0 all, 1 on, 2 off, 3 installed from git,
+/// 4 with an update.
 pub fn in_scope(e: &ExtInfo, scope: usize, query: &str) -> bool {
     let q = query.trim().to_lowercase();
     let matches = q.is_empty()
@@ -183,6 +183,7 @@ pub fn in_scope(e: &ExtInfo, scope: usize, query: &str) -> bool {
             1 => e.enabled,
             2 => !e.enabled,
             3 => e.source == "installed",
+            4 => e.update_to().is_some(),
             _ => true,
         }
 }
@@ -217,6 +218,7 @@ impl ExtState {
             .collect();
         self.rejected = v["rejected"].as_array().cloned().unwrap_or_default();
         self.pending = v["pending"].as_array().cloned().unwrap_or_default();
+        self.updates_checked_at = v["updatesCheckedAt"].as_str().map(str::to_string);
         self.review_filters = ReviewFilter::of(&self.list);
     }
 
@@ -703,38 +705,104 @@ impl Hooked {
         self.post_install(body);
     }
 
-    /// Updates an extension installed from git: to `version` when given, else its ref again (the
-    /// newest commit of a branch).
-    pub fn update_extension(&mut self, id: &str, version: Option<&str>) {
-        let Some(o) = self.ext_info(id).and_then(|e| e.origin.clone()) else {
+    /// Moves extensions installed from git to their update (all of those that have one when
+    /// `ids` is empty), one after the other, on the service.
+    pub fn update_extensions(&mut self, ids: Vec<String>) {
+        if self.ext.updating {
             return;
-        };
-        let r#ref = version.map_or_else(|| o["ref"].clone(), |v| json!(v));
-        let body = json!({ "repo": o["repo"], "ref": r#ref, "path": o["path"], "id": id });
-        self.post_install(body);
-    }
-
-    /// The newer release an extension installed from a tag can move to, if any.
-    pub fn newer_version(&self, id: &str) -> Option<String> {
-        let o = self.ext_info(id)?.origin.as_ref()?;
-        newer_release(self.ext.origin_versions.get(id)?, o["ref"].as_str()?)
-    }
-
-    fn load_origin_versions(&mut self, id: &str) {
-        let Some(repo) = self
-            .ext_info(id)
-            .and_then(|e| e.origin.as_ref())
-            .and_then(|o| o["repo"].as_str())
-            .map(str::to_string)
-        else {
-            return;
-        };
-        let id = id.to_string();
+        }
+        self.ext.updating = true;
         self.spawn(
-            move || api::post_any("/api/extensions/versions", json!({ "repo": repo })),
-            move |s, r, _| {
-                if let Some(v) = r.ok().filter(|v| v["tags"].is_array()) {
-                    s.ext.origin_versions.insert(id, v);
+            move || api::post_any("/api/extensions/updates", json!({ "apply": ids })),
+            |s, r, _| {
+                s.ext.updating = false;
+                match r {
+                    Ok(v) if v["extensions"].is_array() => {
+                        s.apply_extensions(&v);
+                        let results = v["results"].as_array().cloned().unwrap_or_default();
+                        let done: Vec<String> = results
+                            .iter()
+                            .filter(|r| r["ok"] == true)
+                            .map(|r| {
+                                format!(
+                                    "{} {}",
+                                    r["id"].as_str().unwrap_or("?"),
+                                    r["to"].as_str().unwrap_or("")
+                                )
+                            })
+                            .collect();
+                        let failed: Vec<String> = results
+                            .iter()
+                            .filter(|r| r["ok"] != true)
+                            .map(|r| {
+                                format!(
+                                    "{}: {}",
+                                    r["id"].as_str().unwrap_or("?"),
+                                    r["error"].as_str().unwrap_or("failed")
+                                )
+                            })
+                            .collect();
+                        match (done.is_empty(), failed.is_empty()) {
+                            (_, false) => s.flash(format!("✗ {}", failed.join("; ")), true),
+                            (false, true) => {
+                                s.flash(format!("✓ Updated {}", done.join(", ")), false)
+                            }
+                            (true, true) => s.flash("Nothing to update", false),
+                        }
+                    }
+                    Ok(v) => s.flash(
+                        format!(
+                            "✗ {}",
+                            v["error"]
+                                .as_str()
+                                .unwrap_or("The service refused the update")
+                        ),
+                        true,
+                    ),
+                    Err(e) => s.flash(format!("✗ {e}"), true),
+                }
+            },
+        );
+    }
+
+    /// Reads every repository of an extension installed from git again, now.
+    pub fn check_extension_updates(&mut self) {
+        if self.ext.updating {
+            return;
+        }
+        self.ext.updating = true;
+        self.spawn(
+            || api::post_any("/api/extensions/updates", json!({})),
+            |s, r, _| {
+                s.ext.updating = false;
+                match r {
+                    Ok(v) if v["extensions"].is_array() => {
+                        s.apply_extensions(&v);
+                        let n = s
+                            .ext
+                            .list
+                            .iter()
+                            .filter(|e| e.update_to().is_some())
+                            .count();
+                        s.flash(
+                            match n {
+                                0 => "✓ Every extension is up to date".to_string(),
+                                1 => "✓ 1 update available".to_string(),
+                                n => format!("✓ {n} updates available"),
+                            },
+                            false,
+                        );
+                    }
+                    Ok(v) => s.flash(
+                        format!(
+                            "✗ {}",
+                            v["error"]
+                                .as_str()
+                                .unwrap_or("The service refused the check")
+                        ),
+                        true,
+                    ),
+                    Err(e) => s.flash(format!("✗ {e}"), true),
                 }
             },
         );
@@ -786,7 +854,6 @@ impl Hooked {
     pub fn open_extension_detail(&mut self, id: &str) {
         self.ext.detail = Some(id.to_string());
         self.load_extension_settings();
-        self.load_origin_versions(id);
     }
 
     pub fn set_extension_enabled(&mut self, id: &str, enabled: bool) {
@@ -942,27 +1009,39 @@ mod tests {
     use super::*;
 
     #[test]
-    fn picks_the_latest_release_and_offers_a_newer_one() {
-        let v = json!({ "latest": "v1.10.0", "defaultBranch": "main", "tags": [
-            { "name": "v2.0.0-rc.1" }, { "name": "v1.10.0" }, { "name": "v1.2.0" }
-        ] });
-        assert_eq!(default_version(&v).as_deref(), Some("v1.10.0"));
+    fn picks_the_latest_release_and_reads_an_update() {
+        assert_eq!(
+            default_version(&json!({ "latest": "v1.10.0", "defaultBranch": "main" })).as_deref(),
+            Some("v1.10.0")
+        );
         assert_eq!(
             default_version(&json!({ "latest": null, "defaultBranch": "main" })).as_deref(),
             Some("main")
         );
-        assert_eq!(newer_release(&v, "v1.2.0").as_deref(), Some("v1.10.0"));
-        assert_eq!(newer_release(&v, "v1.10.0"), None);
+        let with = |u: Value| ExtInfo {
+            update: Some(u),
+            source: "installed".into(),
+            ..Default::default()
+        };
         assert_eq!(
-            newer_release(&v, "v2.0.0-rc.1"),
-            None,
-            "a pre-release is newer than the latest release"
+            with(json!({ "kind": "release", "to": "v1.1.0" }))
+                .update_to()
+                .as_deref(),
+            Some("v1.1.0")
         );
         assert_eq!(
-            newer_release(&v, "main"),
-            None,
-            "a branch is updated on its branch"
+            with(json!({ "kind": "branch", "to": "main", "commit": "0123456789" }))
+                .update_to()
+                .as_deref(),
+            Some("main @ 0123456")
         );
+        assert_eq!(with(json!({ "error": "unreachable" })).update_to(), None);
+        assert!(in_scope(
+            &with(json!({ "kind": "release", "to": "v1" })),
+            4,
+            ""
+        ));
+        assert!(!in_scope(&ExtInfo::default(), 4, ""));
     }
 
     #[test]
