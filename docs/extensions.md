@@ -368,10 +368,18 @@ extensions on disk that `settings.json` switches on, by id.
 ## Installing, updating, removing
 
 The Extensions page (Settings → Extensions, or the plug in the top bar) installs an extension from
-any git repository, with no restart: Install from git, top right, asks for the repository, the
-branch or tag and the folder of the extension in it. Check fetches it and shows what it adds (a
-page, tools, settings, background work) and its commit, before anything is installed; Install then
-installs that. The page's detail view of an extension installed from git has an Update button.
+any git repository, with no restart: Install from git, top right, asks for the repository, and
+optionally a version (a tag or a branch) and the folder of the extension in it. Check lists the
+repository's versions (`POST /api/extensions/versions { repo }`, `git ls-remote`: its tags newest
+version first, its branches and its default branch), picks the latest release when no version is
+typed (the newest `vX.Y.Z` tag that is not a pre-release, else the default branch), and shows what
+that version adds (a page, tools, settings, background work) and its commit, before anything is
+installed. The other versions are buttons that check another one. Install then installs the
+version checked; `.origin.json` keeps it as `ref`. The page's detail view of an extension installed
+from git shows its version and offers "Update to vX.Y.Z" when a newer release is out (an
+extension that follows a branch is updated on that branch).
+
+An extension releases a version as a tag `vX.Y.Z`, with the same version in its `extension.json`.
 
 The app calls `POST /api/extensions/install` with `{ repo, ref, path }` (`id` too, to update that
 extension; `dryRun: true` for the check, which answers `{ state: 'preview', preview }` and places

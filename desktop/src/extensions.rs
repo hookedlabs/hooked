@@ -136,11 +136,39 @@ pub struct ExtState {
     pub install_error: Option<String>,
     /// (the body it was asked for, the service's answer)
     pub preview: Option<(Value, Value)>,
+    /// The versions of the repository typed in the dialog (`POST /api/extensions/versions`).
+    pub versions: Option<Value>,
+    /// The versions of the repositories of extensions installed from git, by extension id.
+    pub origin_versions: HashMap<String, Value>,
     /// The Extensions page: its filter, its scope (all, on, off, from git) and the extension shown
     /// in detail.
     pub query: rune::TextEdit,
     pub scope: usize,
     pub detail: Option<String>,
+}
+
+/// The version the dialog picks when none is typed: the latest release, else the default branch.
+pub fn default_version(v: &Value) -> Option<String> {
+    v["latest"]
+        .as_str()
+        .or(v["defaultBranch"].as_str())
+        .map(str::to_string)
+}
+
+/// The latest release when `current` is an older tag of the same list (newest first), else None:
+/// an extension that follows a branch is updated on that branch.
+pub fn newer_release(v: &Value, current: &str) -> Option<String> {
+    let latest = v["latest"].as_str()?;
+    let tags: Vec<&str> = v["tags"]
+        .as_array()?
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    let (at, now) = (
+        tags.iter().position(|t| *t == latest)?,
+        tags.iter().position(|t| *t == current)?,
+    );
+    (at < now).then(|| latest.to_string())
 }
 
 /// What the Extensions page shows in a scope: 0 all, 1 on, 2 off, 3 installed from git.
@@ -575,6 +603,7 @@ impl Hooked {
     pub fn close_install(&mut self) {
         self.ext.install_open = false;
         self.ext.preview = None;
+        self.ext.versions = None;
         self.ext.install_error = None;
     }
 
@@ -593,6 +622,14 @@ impl Hooked {
         }
     }
 
+    /// Picks a version in the dialog, and checks it.
+    pub fn pick_version(&mut self, name: &str) {
+        self.ext.install_ref = rune::TextEdit::new(name.to_string());
+        self.check_install();
+    }
+
+    /// Reads the versions of the repository (once per repository), picks one when none is typed
+    /// (the latest release, else the default branch), then checks it with a dry run.
     fn check_install(&mut self) {
         if self.ext.installing {
             return;
@@ -604,17 +641,42 @@ impl Hooked {
                 return;
             }
         };
-        let mut body = asked.clone();
-        body["dryRun"] = json!(true);
+        let repo = asked["repo"].clone();
+        let known = self.ext.versions.clone().filter(|v| v["repo"] == repo);
+        let typed =
+            !self.ext.install_ref.text.trim().is_empty() || self.ext.install.text.contains('#');
         self.ext.installing = true;
         self.ext.install_error = None;
         self.spawn(
-            move || api::post_any("/api/extensions/install", body),
-            move |s, r, _| {
+            move || {
+                let versions = match known {
+                    Some(v) => Some(v),
+                    // A repository that cannot be listed may still be cloned: the dry run says.
+                    None => api::post_any("/api/extensions/versions", json!({ "repo": repo }))
+                        .ok()
+                        .filter(|v| v["tags"].is_array()),
+                };
+                let mut body = asked;
+                if !typed && let Some(r) = versions.as_ref().and_then(default_version) {
+                    body["ref"] = json!(r);
+                }
+                let mut dry = body.clone();
+                dry["dryRun"] = json!(true);
+                (
+                    versions,
+                    body,
+                    api::post_any("/api/extensions/install", dry),
+                )
+            },
+            move |s, (versions, body, r), _| {
                 s.ext.installing = false;
+                s.ext.versions = versions;
+                if !typed && let Some(r) = body["ref"].as_str() {
+                    s.ext.install_ref = rune::TextEdit::new(r.to_string());
+                }
                 match r {
                     Ok(v) if v["result"]["state"] == "preview" => {
-                        s.ext.preview = Some((asked.clone(), v["result"].clone()))
+                        s.ext.preview = Some((body, v["result"].clone()))
                     }
                     Ok(v) => {
                         s.ext.install_error = Some(
@@ -641,13 +703,41 @@ impl Hooked {
         self.post_install(body);
     }
 
-    /// Updates an extension installed from git: its source again, at the newest commit of its ref.
-    pub fn update_extension(&mut self, id: &str) {
+    /// Updates an extension installed from git: to `version` when given, else its ref again (the
+    /// newest commit of a branch).
+    pub fn update_extension(&mut self, id: &str, version: Option<&str>) {
         let Some(o) = self.ext_info(id).and_then(|e| e.origin.clone()) else {
             return;
         };
-        let body = json!({ "repo": o["repo"], "ref": o["ref"], "path": o["path"], "id": id });
+        let r#ref = version.map_or_else(|| o["ref"].clone(), |v| json!(v));
+        let body = json!({ "repo": o["repo"], "ref": r#ref, "path": o["path"], "id": id });
         self.post_install(body);
+    }
+
+    /// The newer release an extension installed from a tag can move to, if any.
+    pub fn newer_version(&self, id: &str) -> Option<String> {
+        let o = self.ext_info(id)?.origin.as_ref()?;
+        newer_release(self.ext.origin_versions.get(id)?, o["ref"].as_str()?)
+    }
+
+    fn load_origin_versions(&mut self, id: &str) {
+        let Some(repo) = self
+            .ext_info(id)
+            .and_then(|e| e.origin.as_ref())
+            .and_then(|o| o["repo"].as_str())
+            .map(str::to_string)
+        else {
+            return;
+        };
+        let id = id.to_string();
+        self.spawn(
+            move || api::post_any("/api/extensions/versions", json!({ "repo": repo })),
+            move |s, r, _| {
+                if let Some(v) = r.ok().filter(|v| v["tags"].is_array()) {
+                    s.ext.origin_versions.insert(id, v);
+                }
+            },
+        );
     }
 
     fn post_install(&mut self, body: Value) {
@@ -696,6 +786,7 @@ impl Hooked {
     pub fn open_extension_detail(&mut self, id: &str) {
         self.ext.detail = Some(id.to_string());
         self.load_extension_settings();
+        self.load_origin_versions(id);
     }
 
     pub fn set_extension_enabled(&mut self, id: &str, enabled: bool) {
@@ -849,6 +940,30 @@ fn fetch_settings(ids: Vec<String>) -> Vec<(String, Value)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn picks_the_latest_release_and_offers_a_newer_one() {
+        let v = json!({ "latest": "v1.10.0", "defaultBranch": "main", "tags": [
+            { "name": "v2.0.0-rc.1" }, { "name": "v1.10.0" }, { "name": "v1.2.0" }
+        ] });
+        assert_eq!(default_version(&v).as_deref(), Some("v1.10.0"));
+        assert_eq!(
+            default_version(&json!({ "latest": null, "defaultBranch": "main" })).as_deref(),
+            Some("main")
+        );
+        assert_eq!(newer_release(&v, "v1.2.0").as_deref(), Some("v1.10.0"));
+        assert_eq!(newer_release(&v, "v1.10.0"), None);
+        assert_eq!(
+            newer_release(&v, "v2.0.0-rc.1"),
+            None,
+            "a pre-release is newer than the latest release"
+        );
+        assert_eq!(
+            newer_release(&v, "main"),
+            None,
+            "a branch is updated on its branch"
+        );
+    }
 
     #[test]
     fn reads_the_git_source_typed_in_settings() {

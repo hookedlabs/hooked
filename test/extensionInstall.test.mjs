@@ -101,6 +101,30 @@ describe('installExtension', () => {
   });
 });
 
+describe('listVersions', () => {
+  it('lists the tags newest version first, the branches and the default branch', async () => {
+    for (const t of ['v1.0.0', 'v1.2.0', 'v1.10.0', 'v2.0.0-rc.1', 'nightly']) git('tag', '-a', t, '-m', t);
+    git('branch', 'dev');
+    const v = await ext.listVersions(SRC.repo);
+    expect(v.tags.map((t) => t.name)).toEqual(['v2.0.0-rc.1', 'v1.10.0', 'v1.2.0', 'v1.0.0', 'nightly']);
+    expect(v.tags[0]).toMatchObject({ prerelease: true, version: true, commit: git('rev-parse', 'HEAD') });
+    expect(v.latest).toBe('v1.10.0');
+    expect(v.defaultBranch).toBe('main');
+    expect(v.branches.map((b) => b.name)).toEqual(['main', 'dev']);
+  });
+
+  it('installs a tag it listed', async () => {
+    const r = await ext.installExtension({ ...SRC, ref: 'v1.10.0', id: 'hello' });
+    expect(r).toMatchObject({ id: 'hello', state: expect.stringMatching(/loaded|unchanged/) });
+    expect(ext.listExtensions().extensions[0].origin).toMatchObject({ ref: 'v1.10.0' });
+  });
+
+  it('refuses what is not a git URL, and says when the repository does not answer', async () => {
+    await expect(ext.listVersions('--upload-pack=x')).rejects.toThrow(/repo:/);
+    await expect(ext.listVersions('file:///nowhere/at/all')).rejects.toThrow();
+  });
+});
+
 describe('canInstallExtensions', () => {
   const local = { host: 'localhost:4123' };
   it('refuses a request another site sent, whatever the mode', () => {
