@@ -46,9 +46,9 @@ own rules and traps.
 | Root | What | Wins on a duplicate id |
 |---|---|---|
 | `<checkout>/extensions/<id>/` | bundled, versioned with hooked | yes |
-| `$HOOKED_EXTENSIONS_DIR/<id>/` (default `~/.claude/hooked/extensions/<id>/`) | installed by the launcher | no, listed as rejected |
+| `$HOOKED_EXTENSIONS_DIR/<id>/` (default `~/.claude/hooked/extensions/<id>/`) | installed from git, by the service or the launcher | no, listed as rejected |
 
-Folders starting with `.` or ending in `.next` / `.prev` are ignored (the launcher's staging).
+Folders starting with `.` or ending in `.next` / `.prev` are ignored (the staging of an install).
 
 | Data | Where |
 |---|---|
@@ -355,9 +355,27 @@ extensions on disk that `settings.json` switches on, by id.
 
 ## Installing, updating, removing
 
-The launcher (EXTENSIONS section) lists the extensions, switches them, and updates or uninstalls
-an installed one; it does not add new ones. An extension is installed by placing its folder in
-`~/.claude/hooked/extensions` (`HOOKED_EXTENSIONS_DIR`), then `POST /api/extensions/reload`.
+Settings → Extensions → Install from git installs an extension from any git repository, with no
+restart. Type the URL, then `#branch` or `#branch:folder` when the extension is not at the root of
+`main`. The app calls `POST /api/extensions/install` with `{ repo, ref, path }` (`id` too, to
+update that extension). The service clones the ref, checks the manifest (a valid `id`, `api: 1`, not
+the id of a bundled extension), stages the folder as `<id>.next` with an `.origin.json`, swaps it
+with the live folder and reloads it. If the new version does not load, the service removes it and
+puts the previous one back. The answer names the id and the commit.
+
+- An extension runs inside hooked, with access to every session and to the disk. Install only what
+  you trust.
+- The route refuses a request that another site's page sent (its `Origin` or `Referer` must be
+  hooked). With authentication on, only the signed-in owner or a device token with the `admin`
+  scope may install, never hooked's internal token.
+- An extension with a native desktop page (`desktop.rust: true`) needs a rebuild of the desktop app:
+  the service refuses it, install it with the launcher.
+- The repository is cloned without a prompt (`GIT_TERMINAL_PROMPT=0`): a private repository needs
+  credentials that git already has, an SSH key or a credential helper.
+
+The launcher (EXTENSIONS section) also lists the extensions, switches them, and updates or
+uninstalls an installed one. An extension can still be installed by hand: place its folder in
+`~/.claude/hooked/extensions` (`HOOKED_EXTENSIONS_DIR`), then call `POST /api/extensions/reload`.
 On an update, the launcher stages the folder as `<id>.next` with an `.origin.json` (repo, ref, path, commit),
 shows the source and commit for confirmation, moves it in place, calls
 `POST /api/extensions/reload`, checks `GET /api/extensions`, and puts the previous folder back on

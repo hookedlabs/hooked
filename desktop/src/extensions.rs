@@ -116,6 +116,28 @@ pub struct ExtState {
     pub pending_page: Option<String>,
     /// The review filters of the active extensions, compiled once per list.
     pub review_filters: Vec<ReviewFilter>,
+    /// Settings → Extensions: the git source typed in "Install from git", and whether it is on its way.
+    pub install: rune::TextEdit,
+    pub installing: bool,
+}
+
+/// The body of `POST /api/extensions/install` from what the user typed: a git URL, optionally
+/// followed by `#ref` or `#ref:folder` (`https://github.com/org/repo#main:extensions/foo`).
+pub fn install_source(typed: &str) -> Result<Value, String> {
+    let typed = typed.trim();
+    let (repo, rest) = typed.split_once('#').unwrap_or((typed, ""));
+    if repo.is_empty() {
+        return Err("Type a git URL first".into());
+    }
+    let (r#ref, path) = rest.split_once(':').unwrap_or((rest, ""));
+    let or = |v: &str, d: &str| {
+        if v.is_empty() {
+            d.to_string()
+        } else {
+            v.to_string()
+        }
+    };
+    Ok(json!({ "repo": repo, "ref": or(r#ref, "main"), "path": or(path, ".") }))
 }
 
 impl ExtState {
@@ -458,6 +480,45 @@ impl Hooked {
         }
     }
 
+    pub fn install_extension(&mut self) {
+        if self.ext.installing {
+            return;
+        }
+        let body = match install_source(&self.ext.install.text) {
+            Ok(b) => b,
+            Err(e) => return self.flash(format!("✗ {e}"), true),
+        };
+        self.ext.installing = true;
+        self.spawn(
+            move || api::post_any("/api/extensions/install", body),
+            |s, r, _| {
+                s.ext.installing = false;
+                match r {
+                    Ok(v) if v["extensions"].is_array() => {
+                        s.apply_extensions(&v);
+                        let (id, commit) = (
+                            v["result"]["id"].as_str().unwrap_or("?"),
+                            v["result"]["commit"].as_str().unwrap_or(""),
+                        );
+                        let short = commit.get(..7).unwrap_or(commit);
+                        s.flash(format!("✓ Installed {id} at {short}"), false);
+                        s.ext.install = rune::TextEdit::default();
+                    }
+                    Ok(v) => s.flash(
+                        format!(
+                            "✗ {}",
+                            v["error"]
+                                .as_str()
+                                .unwrap_or("The service refused the install")
+                        ),
+                        true,
+                    ),
+                    Err(e) => s.flash(format!("✗ {e}"), true),
+                }
+            },
+        );
+    }
+
     pub fn set_extension_enabled(&mut self, id: &str, enabled: bool) {
         let body = json!({ "id": id, "enabled": enabled });
         self.spawn(
@@ -609,6 +670,27 @@ fn fetch_settings(ids: Vec<String>) -> Vec<(String, Value)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_the_git_source_typed_in_settings() {
+        assert_eq!(
+            install_source(" https://github.com/org/repo ").unwrap(),
+            json!({ "repo": "https://github.com/org/repo", "ref": "main", "path": "." })
+        );
+        assert_eq!(
+            install_source("git@github.com:org/repo.git#v2").unwrap(),
+            json!({ "repo": "git@github.com:org/repo.git", "ref": "v2", "path": "." })
+        );
+        assert_eq!(
+            install_source("https://x/r#dev:extensions/foo").unwrap(),
+            json!({ "repo": "https://x/r", "ref": "dev", "path": "extensions/foo" })
+        );
+        assert_eq!(
+            install_source("https://x/r#:extensions/foo").unwrap()["ref"],
+            "main"
+        );
+        assert!(install_source("  ").is_err());
+    }
 
     fn list() -> Vec<ExtInfo> {
         let path = format!(

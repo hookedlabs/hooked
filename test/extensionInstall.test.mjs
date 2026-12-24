@@ -1,0 +1,115 @@
+/*
+ * Installing an extension from git through the service (server/extensions.js installExtension,
+ * POST /api/extensions/install): the fixture `hello` lives in a folder of a local git repo, is
+ * installed into a temporary HOOKED_EXTENSIONS_DIR, updated, and a version that does not load is
+ * rolled back. Also the guard of the route (server/auth.js canInstallExtensions).
+ */
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'hooked-ext-install-test-'));
+const DATA = path.join(TMP, 'data');
+const INSTALLED = path.join(TMP, 'installed');
+const BUNDLED = path.join(TMP, 'bundled');
+const REPO = path.join(TMP, 'repo');
+const FIXTURE = path.join(import.meta.dirname, 'fixtures', 'extensions', 'hello');
+process.env.HOOKED_DATA_DIR = DATA;
+process.env.HOOKED_EXTENSIONS_DIR = INSTALLED;
+process.env.HOOKED_BUNDLED_EXTENSIONS_DIR = BUNDLED;
+for (const d of [DATA, INSTALLED, BUNDLED]) fs.mkdirSync(d, { recursive: true });
+
+const ext = await import('../server/extensions.js');
+const { canInstallExtensions } = await import('../server/auth.js');
+const git = (...args) => execFileSync('git', ['-c', 'commit.gpgsign=false', '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: REPO, stdio: 'pipe' }).toString().trim();
+const SRC = { repo: 'file://' + REPO, ref: 'main', path: 'extensions/hello' };
+const manifestPath = path.join(REPO, 'extensions', 'hello', 'extension.json');
+const editManifest = (patch) => fs.writeFileSync(manifestPath, JSON.stringify({ ...JSON.parse(fs.readFileSync(manifestPath, 'utf8')), ...patch }, null, 2));
+
+beforeAll(async () => {
+  fs.cpSync(FIXTURE, path.join(REPO, 'extensions', 'hello'), { recursive: true });
+  execFileSync('git', ['init', '--quiet', '-b', 'main'], { cwd: REPO });
+  git('add', '.');
+  git('commit', '--quiet', '-m', 'hello v1');
+  await ext.bootExtensions({ service: true });
+});
+afterAll(async () => {
+  fs.rmSync(path.join(INSTALLED, 'hello'), { recursive: true, force: true });
+  await ext.reloadExtension('hello');
+  fs.rmSync(TMP, { recursive: true, force: true });
+});
+
+describe('installExtension', () => {
+  it('fetches a folder of a git repo, places it with its origin and loads it', async () => {
+    const commit = git('rev-parse', 'HEAD');
+    expect(await ext.installExtension(SRC)).toEqual({ id: 'hello', commit, state: 'loaded', updated: false });
+    const [hello] = ext.listExtensions().extensions;
+    expect(hello).toMatchObject({ id: 'hello', source: 'installed', active: true, errors: [] });
+    expect(hello.origin).toMatchObject({ repo: SRC.repo, ref: 'main', path: 'extensions/hello', commit });
+    expect(fs.existsSync(path.join(INSTALLED, 'hello', '.git'))).toBe(false);
+    expect(fs.readdirSync(INSTALLED)).toEqual(['hello']);
+  });
+
+  it('updates it in place when the repo moves on', async () => {
+    editManifest({ version: '1.1.0' });
+    git('commit', '--quiet', '-am', 'hello v1.1');
+    const r = await ext.installExtension({ ...SRC, id: 'hello' });
+    expect(r).toMatchObject({ id: 'hello', state: 'loaded', updated: true, commit: git('rev-parse', 'HEAD') });
+    expect(ext.listExtensions().extensions[0]).toMatchObject({ version: '1.1.0' });
+  });
+
+  it('puts the previous version back when the new one does not load', async () => {
+    editManifest({ version: '2.0.0', page: { key: 'bad key' } });
+    git('commit', '--quiet', '-am', 'broken');
+    await expect(ext.installExtension(SRC)).rejects.toThrow(/does not load: .*page\.key.*previous version is back/);
+    expect(ext.listExtensions().extensions[0]).toMatchObject({ id: 'hello', version: '1.1.0', active: true });
+    expect(fs.readdirSync(INSTALLED)).toEqual(['hello']);
+    git('revert', '--no-edit', 'HEAD');
+  });
+
+  it('refuses what it cannot or should not install, and leaves the installed one alone', async () => {
+    await expect(ext.installExtension({ ...SRC, repo: '--upload-pack=touch /tmp/x' })).rejects.toThrow(/repo:/);
+    await expect(ext.installExtension({ ...SRC, ref: '-x' })).rejects.toThrow(/ref:/);
+    await expect(ext.installExtension({ ...SRC, path: '../outside' })).rejects.toThrow(/path:/);
+    await expect(ext.installExtension({ ...SRC, path: 'nope' })).rejects.toThrow();
+    await expect(ext.installExtension({ ...SRC, id: 'other' })).rejects.toThrow(/expected "other"/);
+
+    editManifest({ api: 99 });
+    git('commit', '--quiet', '-am', 'api 99');
+    await expect(ext.installExtension(SRC)).rejects.toThrow(/api 99, hooked offers 1/);
+    editManifest({ api: 1, desktop: { rust: true } });
+    git('commit', '--quiet', '-am', 'rust page');
+    await expect(ext.installExtension(SRC)).rejects.toThrow(/launcher/);
+    editManifest({ desktop: undefined });
+    git('commit', '--quiet', '-am', 'back');
+
+    fs.cpSync(FIXTURE, path.join(BUNDLED, 'hello'), { recursive: true });
+    await expect(ext.installExtension(SRC)).rejects.toThrow(/already ships/);
+    fs.rmSync(path.join(BUNDLED, 'hello'), { recursive: true });
+
+    expect(ext.listExtensions().extensions[0]).toMatchObject({ id: 'hello', version: '1.1.0', active: true });
+    expect(fs.readdirSync(INSTALLED)).toEqual(['hello']);
+  });
+});
+
+describe('canInstallExtensions', () => {
+  const local = { host: 'localhost:4123' };
+  it('refuses a request another site sent, whatever the mode', () => {
+    expect(canInstallExtensions({ mode: 'off', ...local, origin: 'https://evil.example' })).toBe(false);
+    expect(canInstallExtensions({ mode: 'off', ...local, origin: 'null' })).toBe(false);
+    expect(canInstallExtensions({ mode: 'off', ...local, referer: 'https://evil.example/page' })).toBe(false);
+  });
+  it('lets hooked itself and local tools install with auth off', () => {
+    expect(canInstallExtensions({ mode: 'off', ...local, origin: 'http://localhost:4123' })).toBe(true);
+    expect(canInstallExtensions({ mode: 'off', ...local })).toBe(true);
+  });
+  it('with auth on: the owner, or an admin device token, never the internal token', () => {
+    expect(canInstallExtensions({ mode: 'login', ...local, principal: { kind: 'user', scopes: ['admin'] } })).toBe(true);
+    expect(canInstallExtensions({ mode: 'tokens', ...local, principal: { kind: 'device', id: 'phone', scopes: ['admin'] } })).toBe(true);
+    expect(canInstallExtensions({ mode: 'tokens', ...local, principal: { kind: 'device', id: 'phone', scopes: ['drive'] } })).toBe(false);
+    expect(canInstallExtensions({ mode: 'tokens', ...local, principal: { kind: 'device', id: 'internal', scopes: ['admin'] } })).toBe(false);
+    expect(canInstallExtensions({ mode: 'tokens', ...local, principal: null })).toBe(false);
+  });
+});

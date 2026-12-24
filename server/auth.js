@@ -435,6 +435,19 @@ function canManageCredentials({ mode, principal, clientAddress }) {
   return mode === 'off' && isLoopback(clientAddress);
 }
 
+// May this request install an extension (code that runs inside hooked)? Never from another site's
+// page: with auth off nothing else stops a page the browser has open from posting to localhost, so
+// a request a browser sent (Origin or Referer) must come from hooked itself. With auth on: the
+// signed-in owner, or a device token with the admin scope, never hooked's internal token, which
+// every driven session holds.
+function canInstallExtensions({ mode, principal, origin = null, referer = null, host = null, forwardedHost = null }) {
+  if (origin === 'null') return false;
+  if ((origin || referer) && !originMatches({ origin, referer, host, forwardedHost })) return false;
+  if (mode !== 'tokens' && mode !== 'login') return true;
+  if (principal?.kind === 'user') return true;
+  return principal?.kind === 'device' && principal.id !== 'internal' && Array.isArray(principal.scopes) && principal.scopes.includes('admin');
+}
+
 // The caller's address as SvelteKit sees it (adapter-node honours ADDRESS_HEADER), or ''.
 function clientAddressOf(event) {
   try { return event.getClientAddress(); } catch (_) { return ''; }
@@ -570,7 +583,7 @@ export {
   createDeviceToken, listDeviceTokens, revokeDeviceToken, verifyDeviceToken, internalToken,
   registerTokenVerifier, unregisterTokenVerifier,
   rememberRequest, principalOf, requestAddress, requestRateKey, isOwner,
-  authenticate, hasScope, isLoopback, canManageCredentials, canChangeAuth, rateKeyOf, inRange, guardPath, routedPath, clientAddressOf, originMatches, isExemptPath, guardDecision,
+  authenticate, hasScope, isLoopback, canManageCredentials, canChangeAuth, canInstallExtensions, rateKeyOf, inRange, guardPath, routedPath, clientAddressOf, originMatches, isExemptPath, guardDecision,
   loginAllowed, noteLoginFailure, noteLoginSuccess,
   exposureWarning, accessControlOn, isAccessControlPath,
 };
