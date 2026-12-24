@@ -32,6 +32,8 @@ let saved;
 beforeEach(() => {
   saved = { ...process.env };
   delete process.env.HOOKED_UPDATES_REPO;
+  delete process.env.HOOKED_ANDROID_REPO;
+  delete process.env.HOOKED_IOS_REPO;
   delete process.env.HOOKED_NO_UPDATE_CHECK;
   process.env.HOOKED_BUILD_COMMIT = '70aa759';
   process.env.HOOKED_BUILD_TIME = '1794000000';
@@ -116,7 +118,7 @@ describe('updatesInfo', () => {
   });
   it('fetches once an hour, not per request', async () => {
     let calls = 0;
-    const fetchImpl = async (u) => { if (u.endsWith('manifest.json')) calls++; return reply(manifest())(); };
+    const fetchImpl = async (u) => { if (u === `${BASE}manifest.json`) calls++; return reply(manifest())(); };
     let t = 1_000_000;
     await updatesInfo({ fetchImpl, now: () => t });
     await updatesInfo({ fetchImpl, now: () => (t += 59 * 60 * 1000) });
@@ -126,13 +128,13 @@ describe('updatesInfo', () => {
   });
   it('shares one fetch between concurrent requests', async () => {
     let calls = 0;
-    const fetchImpl = async (u) => { if (u.endsWith('manifest.json')) calls++; await new Promise((r) => setTimeout(r, 20)); return reply(manifest())(); };
+    const fetchImpl = async (u) => { if (u === `${BASE}manifest.json`) calls++; await new Promise((r) => setTimeout(r, 20)); return reply(manifest())(); };
     await Promise.all([updatesInfo({ fetchImpl }), updatesInfo({ fetchImpl }), updatesInfo({ fetchImpl })]);
     expect(calls).toBe(1);
   });
   it('fetches again on refresh, but not more than every 30 seconds', async () => {
     let calls = 0;
-    const fetchImpl = async (u) => { if (u.endsWith('manifest.json')) calls++; return reply(manifest())(); };
+    const fetchImpl = async (u) => { if (u === `${BASE}manifest.json`) calls++; return reply(manifest())(); };
     let t = 1_000_000;
     await updatesInfo({ fetchImpl, now: () => t });
     await updatesInfo({ fetchImpl, now: () => (t += 5_000), refresh: true });
@@ -149,7 +151,7 @@ describe('updatesInfo', () => {
   });
   it('answers with no latest when GitHub was never reached, and waits before trying again', async () => {
     let calls = 0;
-    const fetchImpl = async (u) => { if (u.endsWith('manifest.json')) calls++; throw new Error('offline'); };
+    const fetchImpl = async (u) => { if (u === `${BASE}manifest.json`) calls++; throw new Error('offline'); };
     let t = 1_000_000;
     const info = await updatesInfo({ fetchImpl, now: () => t });
     expect(info).toMatchObject({ latest: null, serverBehind: null, error: 'offline' });
@@ -163,6 +165,36 @@ describe('updatesInfo', () => {
     expect(info.latest).toBeNull();
     expect(info.error).toMatch(/not readable/);
   });
+  it('relays each mobile app\'s builds from its own repository, and a failure only costs that app', async () => {
+    const ABASE = 'https://github.com/hookedlabs/hooked-android/releases/download/';
+    const android = {
+      commit: 'a1b2c3d', build: 1725, builtAt: 1795000100, tag: 'build-1725',
+      assets: { android: { name: 'hooked-android.apk', url: `${ABASE}edge/hooked-android.apk`, sha256: HEX, size: 9 } },
+    };
+    const index = { releases: [{ tag: 'build-1725', build: 1725, commit: 'a1b2c3d', builtAt: 1795000100, assets: android.assets }] };
+    index.releases[0].assets = { android: { ...android.assets.android, url: `${ABASE}build-1725/hooked-android.apk` } };
+    const fetchImpl = async (u) => {
+      if (u.includes('/hooked-ios/')) throw new Error('offline');
+      if (u === `${ABASE}edge/manifest.json`) return reply(android)();
+      if (u === `${ABASE}edge/index.json`) return reply(index)();
+      return reply(manifest())();
+    };
+    const info = await updatesInfo({ fetchImpl, now: () => 1795000500_000 });
+    expect(info.latest.build).toBe(1234);
+    expect(info.apps.android.latest).toMatchObject({ commit: 'a1b2c3d', build: 1725 });
+    expect(info.apps.android.latest.assets.android.url).toBe(`${ABASE}build-1725/hooked-android.apk`);
+    expect(info.apps.android.releases).toHaveLength(1);
+    expect(info.apps.ios).toMatchObject({ latest: null, error: 'offline' });
+    expect(info.error).toBeNull();
+  });
+
+  it('reads an app from the repository its variable names', async () => {
+    process.env.HOOKED_ANDROID_REPO = 'me/fork';
+    const seen = [];
+    await updatesInfo({ fetchImpl: async (u) => { seen.push(u); return reply(manifest())(); } });
+    expect(seen).toContain('https://github.com/me/fork/releases/download/edge/manifest.json');
+  });
+
   it('does not call GitHub when the check is turned off', async () => {
     process.env.HOOKED_NO_UPDATE_CHECK = '1';
     let calls = 0;
@@ -174,7 +206,7 @@ describe('updatesInfo', () => {
     process.env.HOOKED_UPDATES_REPO = 'someone/fork';
     const urls = [];
     await updatesInfo({ fetchImpl: async (u) => { urls.push(u); return reply({})(); } });
-    expect(urls.sort()).toEqual([
+    expect(urls.filter((u) => u.includes('/someone/')).sort()).toEqual([
       'https://github.com/someone/fork/releases/download/edge/index.json',
       'https://github.com/someone/fork/releases/download/edge/manifest.json',
     ]);

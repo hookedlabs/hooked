@@ -488,37 +488,3 @@ scripts/icons
 rustup target add x86_64-pc-windows-gnu
 cargo zigbuild -p hooked-rune --release --target x86_64-pc-windows-gnu
 """
-
-# mise brings the SDK's command-line tools; Gradle downloads the platform and build tools the app
-# names. It only does so once the SDK license is accepted, and since cmdline-tools 24
-# `sdkmanager --licenses` is a no-op: installing a package is what accepts it. platform-tools
-# (adb) is that package.
-[tasks.android-sdk]
-description = "Install the Android SDK (mise) and accept its license"
-hide = true
-tools = { java = "temurin-27", android-sdk = "24.0" }
-run = "[ -d \"$ANDROID_HOME/platform-tools\" ] || yes | sdkmanager --install platform-tools > /dev/null"
-
-[tasks.android]
-description = "Build the Android tablet app and install it on the device adb sees"
-dir = "android"
-depends = ["android-sdk"]
-tools = { java = "temurin-27", android-sdk = "24.0" }
-run = """
-set -e
-./gradlew --quiet assembleRelease
-APK="$PWD/app/build/outputs/apk/release/app-release.apk"
-if adb get-state >/dev/null 2>&1; then
-  adb install -r "$APK"
-  adb shell am start -n dev.qjoly.hooked.android/dev.qjoly.hooked.MainActivity
-else
-  echo "No device on adb (USB, or adb connect <ip>:<port>). APK: $APK"
-fi
-"""
-
-[tasks.android-test]
-description = "Run the Android app's unit tests"
-dir = "android"
-depends = ["android-sdk"]
-tools = { java = "temurin-27", android-sdk = "24.0" }
-run = "./gradlew --quiet testDebugUnitTest"

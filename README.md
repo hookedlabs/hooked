@@ -244,11 +244,12 @@ pod with a persistent home. See [docs/kubernetes.md](docs/kubernetes.md).
 
 ## Pre-releases
 
-Every merge to `main` is built for every platform and published to the
+Every merge to `main` is built and published to the
 [`edge` pre-release](https://github.com/hookedlabs/hooked/releases/tag/edge): the desktop app (macOS on
-Apple silicon, Windows x64, Linux x64), the Android APK and an unsigned iOS IPA, which has to be signed
-again on install (see [ios/README.md](ios/README.md)). The container image `ghcr.io/hookedlabs/hooked:latest`
-follows `main` too.
+Apple silicon, Windows x64, Linux x64). The container image `ghcr.io/hookedlabs/hooked:latest` follows
+`main` too. The mobile apps have their own repositories and pre-releases:
+[hooked-android](https://github.com/hookedlabs/hooked-android) (APK) and
+[hooked-ios](https://github.com/hookedlabs/hooked-ios) (an unsigned IPA, signed again on install).
 
 The last 20 builds are also kept, each as its own `build-<N>` release, so an app can go back to one.
 
