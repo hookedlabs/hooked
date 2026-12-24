@@ -20,6 +20,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import os from 'node:os';
+import { execFile } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { HOOKED_DIR } from './config.js';
@@ -461,6 +463,85 @@ function reloadExtension(id) {
   return serial(() => reloadNow(id));
 }
 
+// ── Install from git ──────────────────────────────────────────────────────────────────────────
+
+const GIT_TIMEOUT_MS = 120_000;
+// A repo git can clone without a prompt: https, ssh (URL or scp form) or a local file:// repo.
+const REPO_URL = /^(?:https:\/\/|ssh:\/\/|file:\/\/|[\w.-]+@[\w.-]+:)\S+$/;
+const GIT_REF = /^(?!-)[\w./-]{1,200}$/;
+
+function runGit(args, cwd) {
+  return new Promise((resolve, reject) => {
+    execFile('git', ['-c', 'core.hooksPath=/dev/null', ...args], {
+      cwd, timeout: GIT_TIMEOUT_MS, maxBuffer: 8 * 1024 * 1024,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+    }, (err, stdout, stderr) => (err ? reject(new Error(String(stderr || err.message).trim())) : resolve(String(stdout).trim())));
+  });
+}
+
+// Why `{ repo, ref, path }` cannot be fetched, or null.
+function sourceError({ repo, ref, path: sub }) {
+  if (typeof repo !== 'string' || !REPO_URL.test(repo)) return 'repo: expected an https://, ssh://, git@host: or file:// URL';
+  if (typeof ref !== 'string' || !GIT_REF.test(ref)) return 'ref: expected a branch or tag name';
+  if (typeof sub !== 'string' || path.isAbsolute(sub) || sub.split(/[\\/]/).includes('..')) return 'path: expected a folder inside the repository';
+  return null;
+}
+
+// Fetches an extension from git, places it in the installed root and loads it, with no restart.
+// Same steps as the launcher (desktop/launcher/src/runner.rs): clone the ref, check the manifest,
+// stage `<id>.next` with its `.origin.json`, swap it with the live folder, reload. A version that
+// does not load is taken out again and the previous one, if any, is put back.
+// `id`: the id an update targets. → { id, commit, state, updated }
+function installExtension({ repo, ref = 'main', path: sub = '.', id: expected = null } = {}) {
+  const error = sourceError({ repo, ref, path: sub });
+  if (error) return Promise.reject(new Error(error));
+  return serial(() => installNow({ repo, ref, path: sub, expected }));
+}
+
+async function installNow({ repo, ref, path: sub, expected }) {
+  const clone = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'hooked-ext-install-'));
+  const root = installedRoot();
+  try {
+    await runGit(['clone', '--quiet', '--depth', '1', '--branch', ref, '--', repo, clone]);
+    const commit = await runGit(['rev-parse', 'HEAD'], clone);
+    // A symlinked path would copy a folder from elsewhere on this machine as `repo@commit`.
+    const dir = fs.realpathSync(path.join(clone, sub));
+    if (dir !== clone && !dir.startsWith(clone + path.sep)) throw new Error(`the path "${sub}" leaves the repository`);
+    let manifest;
+    try { manifest = readManifest(dir); } catch (e) { throw new Error(`no readable extension.json in ${repo}@${ref}:${sub}`); }
+    const id = manifest?.id;
+    if (typeof id !== 'string' || !EXTENSION_ID.test(id)) throw new Error(`invalid id "${id}"`);
+    if (expected && expected !== id) throw new Error(`the manifest's id is "${id}", expected "${expected}"`);
+    if (manifest.api !== EXTENSION_API) throw new Error(`api ${manifest.api}, hooked offers ${EXTENSION_API}`);
+    const bundled = bundledRoot();
+    if (bundled && fs.existsSync(path.join(bundled, id, 'extension.json'))) throw new Error(`hooked already ships an extension "${id}"`);
+    if (manifest.desktop?.rust === true) throw new Error('its desktop page is native code that needs a rebuild of the desktop app: install it with the launcher');
+
+    fs.mkdirSync(root, { recursive: true });
+    const live = path.join(root, id), next = live + '.next', prev = live + '.prev';
+    fs.rmSync(next, { recursive: true, force: true });
+    fs.cpSync(dir, next, { recursive: true, filter: (src) => path.basename(src) !== '.git' });
+    fs.writeFileSync(path.join(next, '.origin.json'), JSON.stringify({ repo, ref, path: sub, commit, fetchedAt: new Date().toISOString() }, null, 2) + '\n');
+    fs.rmSync(prev, { recursive: true, force: true });
+    const updated = fs.existsSync(live);
+    if (updated) fs.renameSync(live, prev);
+    fs.renameSync(next, live);
+
+    const result = await reloadNow(id);
+    if (result.state === 'loaded' || result.state === 'unchanged') {
+      fs.rmSync(prev, { recursive: true, force: true });
+      return { id, commit, state: result.state, updated };
+    }
+    const why = REG.rejected.get(live)?.error || result.state;
+    fs.rmSync(live, { recursive: true, force: true });
+    if (updated) fs.renameSync(prev, live);
+    await reloadNow(id);
+    throw new Error(`it does not load: ${why}` + (updated ? ' (the previous version is back)' : ''));
+  } finally {
+    fs.rmSync(clone, { recursive: true, force: true });
+  }
+}
+
 function idsOnDisk() {
   return [...new Set(roots().flatMap(candidateFolders).map((f) => f.id))].sort();
 }
@@ -770,7 +851,7 @@ function extensionToolsOn(id, settings = readSettings()) {
 
 export {
   matchRoute,
-  bootExtensions, extensionsBooting, extensionsReady, extensionsAfterResume, reloadExtension, applyExtensionSettings, listExtensions, extensionEnabled,
+  bootExtensions, extensionsBooting, extensionsReady, extensionsAfterResume, reloadExtension, installExtension, applyExtensionSettings, listExtensions, extensionEnabled,
   enabledExtensionIds, extensionAvailability, extensionToolFiles, sessionToolFiles, sessionInstructions, reservedTags, suggestSessionTags, extensionLabel, dispatchExtensionRoute, callExtensionRoute, extensionOffResponse,
   getExtensionSettings, saveExtensionSettings, extensionToolsOn, setExtensionsNotifier, emitExtensionEvent,
 };

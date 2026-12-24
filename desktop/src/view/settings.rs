@@ -429,10 +429,36 @@ fn extensions_card(s: &Hooked, k: &Kit) -> El {
             .wrap()
             .w_full()
     };
-    let mut c = card(k, "set-extensions", "EXTENSIONS").child(note(
-        "Installs and updates go through the launcher.".into(),
-        k.c.text_faint,
-    ));
+    let source = TextInput::new(&s.ext.install)
+        .width(Some(360.0))
+        .placeholder("https://github.com/org/repo#main:folder")
+        .on_edit(|s: &mut Hooked| &mut s.ext.install)
+        .on_submit(|s: &mut Hooked, _| s.install_extension())
+        .build(k)
+        .key("ext-install-source");
+    let label = if s.ext.installing {
+        "Installing…"
+    } else {
+        "Install"
+    };
+    let install = Button::new(label)
+        .variant(ButtonVariant::Neutral)
+        .control_size(ControlSize::Regular)
+        .disabled(s.ext.installing || s.ext.install.text.trim().is_empty())
+        .on_press(|s: &mut Hooked| s.install_extension())
+        .build(k)
+        .key("ext-install");
+    let mut c = card(k, "set-extensions", "EXTENSIONS")
+        .child(line(
+            k,
+            "Install from git",
+            "A git URL, then #branch or #branch:folder if the extension is not at the root of main. Its code runs inside hooked: install only what you trust.",
+            row().gap(8.0).child(source).child(install),
+        ))
+        .child(note(
+            "Updates, and extensions with a native desktop page, go through the launcher.".into(),
+            k.c.text_faint,
+        ));
     for e in &s.ext.list {
         let (id, on) = (intern(&e.id), e.enabled);
         let hint = [e.description.clone(), e.provenance()]
