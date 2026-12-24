@@ -6,7 +6,7 @@ import path from 'node:path';
 
 const BUNDLED = path.join(import.meta.dirname, '..', 'extensions');
 // Extensions that left the bundle for a repository of their own after the fixtures were captured
-// (pr-gate: hookedlabs/hooked-ext-pr-gate), kept here at the version that moved: tests that replay
+// (pr-gate, grafana: hookedlabs/hooked-ext-<id>), kept here at the version that moved: tests that replay
 // those fixtures install them, as a user installs them from the store.
 export const MOVED = path.join(import.meta.dirname, 'fixtures', 'moved-extensions');
 

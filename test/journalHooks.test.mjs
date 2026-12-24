@@ -63,7 +63,7 @@ describe('journaled session through engine hooks', () => {
   });
 
   it("reads a Grafana query's result back through toolCall", async () => {
-    const { readQueryResult, useQueryContext } = await import('../extensions/grafana/server/queryResult.js');
+    const { readQueryResult, useQueryContext } = await import('./fixtures/moved-extensions/grafana/server/queryResult.js');
     useQueryContext({ findSessionAny: lib.findSessionAny, engineForSession: lib.engineForSession });
     const r = readQueryResult('acp-r', '', 't4');
     expect(r).toMatchObject({ tool: 'prometheus', input: { query: 'up' } });

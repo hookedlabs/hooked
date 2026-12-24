@@ -88,7 +88,7 @@ describe('MCP show tools and instructions (extensions show-work, pr-gate)', () =
     expect(rpc('initialize', {}).instructions).not.toContain('request_pr_approval');
   });
   it('lists request_pr_approval only when hooked passes the extension, after show_query', () => {
-    const files = [path.resolve('extensions/grafana/tools.cjs'), path.resolve('test/fixtures/moved-extensions/pr-gate/tools.cjs')].join(',');
+    const files = [path.resolve('test/fixtures/moved-extensions/grafana/tools.cjs'), path.resolve('test/fixtures/moved-extensions/pr-gate/tools.cjs')].join(',');
     const names = rpc('tools/list', { HOOKED_EXTENSION_TOOLS: files }).tools.map((t) => t.name);
     expect(names[names.indexOf('show_query') + 1]).toBe('request_pr_approval');
     expect(rpc('tools/list', {}).tools.map((t) => t.name)).not.toContain('request_pr_approval');
