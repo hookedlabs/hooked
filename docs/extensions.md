@@ -392,6 +392,21 @@ of those that have one), and answers `results`. The Extensions page shows the up
 above its list, with Check for updates and Update all, an "Update to vX.Y.Z" button on each row
 and an Updates filter; the rail's Extensions entry shows how many are waiting.
 
+### Store
+
+The Store tab of the Extensions page lists the extensions published in the store, an index in
+[hookedlabs/hooked-extensions](https://github.com/hookedlabs/hooked-extensions) (`index.json`: each
+entry with its id, label, description, icon, https repository, publisher, tags, and `verified` for
+the repositories of hookedlabs). `GET /api/extensions/store` reads it at most once an hour, only
+when the app asks (`?refresh` reads it now), and gives each entry what this hooked has of it:
+`bundled` (that id ships with hooked) or `installed` (`{ version, ref, fromStore, enabled, update }`).
+A failed read keeps the last good list and says why in `error`. Install opens the install dialog
+filled with the entry's repository and checks its latest release, so the user sees what it adds
+before anything is installed; an installed one links to its detail, with its update.
+`HOOKED_EXTENSION_STORE_URL` points at another index (https, or `file://` to try a change). The
+store accepts https repositories only. To list an extension, open a pull request on the index: its
+README says what is checked.
+
 The app calls `POST /api/extensions/install` with `{ repo, ref, path }` (`id` too, to update that
 extension; `dryRun: true` for the check, which answers `{ state: 'preview', preview }` and places
 nothing). The service clones the ref, checks the manifest (a valid `id`, `api: 1`, not

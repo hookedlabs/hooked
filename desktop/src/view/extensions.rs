@@ -10,10 +10,11 @@ use serde_json::Value;
 use super::pages::{page, scroll};
 use super::{Shadows, glyph, pill, section_title};
 use crate::app::Hooked;
-use crate::extensions::{ExtInfo, icon_named, in_scope, intern};
+use crate::extensions::{ExtInfo, icon_named, in_scope, intern, store_matches};
 use crate::icons;
 
 const SCOPES: [&str; 5] = ["All", "On", "Off", "From git", "Updates"];
+const TABS: [&str; 2] = ["Installed", "Store"];
 const TEMPLATE: &str = "https://github.com/hookedlabs/hooked-extension-template";
 const WIDTH: f32 = 1000.0;
 
@@ -266,6 +267,193 @@ fn group(k: &Kit, key: &str, title: String, rows: Vec<El>) -> El {
         .child(b)
 }
 
+/// Installed or Store, above both lists.
+fn tabs(s: &Hooked, k: &Kit) -> El {
+    let installed = s.ext.list.len();
+    let store = s
+        .ext
+        .store
+        .as_ref()
+        .and_then(|v| v["extensions"].as_array())
+        .map(Vec::len);
+    let labels = [
+        format!("{} · {installed}", TABS[0]),
+        store.map_or_else(|| TABS[1].to_string(), |n| format!("{} · {n}", TABS[1])),
+    ];
+    let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+    SegmentedControl::new(&refs, Some(s.ext.tab))
+        .label("Extensions")
+        .fit()
+        .on_pick(|s: &mut Hooked, i, _| {
+            if i == 1 {
+                s.open_store(false);
+            } else {
+                s.ext.tab = 0;
+            }
+        })
+        .build(k)
+        .key("ext-tabs")
+}
+
+fn store_row(k: &Kit, e: &Value) -> El {
+    let st = |key: &str| e[key].as_str().unwrap_or("").to_string();
+    let (repo, path) = (st("repo"), st("path"));
+    let installed = &e["installed"];
+    let id = intern(&st("id"));
+    let mut meta = vec![];
+    if !st("publisher").is_empty() {
+        meta.push(format!("by {}", st("publisher")));
+    }
+    meta.push(repo.trim_start_matches("https://").to_string());
+    let action: El = if e["bundled"] == true {
+        pill(k, "Bundled with hooked", k.c.text_muted, k.c.layer_02)
+    } else if installed.is_object() {
+        let to = installed["update"]["to"].as_str().map(str::to_string);
+        let label = match (&to, installed["ref"].as_str()) {
+            (Some(v), _) => format!("Update to {v}"),
+            (None, Some(r)) => format!("Installed · {r}"),
+            (None, None) => "Installed".to_string(),
+        };
+        Button::new(label)
+            .variant(if to.is_some() {
+                ButtonVariant::Contrast
+            } else {
+                ButtonVariant::Outline
+            })
+            .control_size(ControlSize::Small)
+            .on_press(move |s: &mut Hooked| {
+                s.ext.tab = 0;
+                s.open_extension_detail(id)
+            })
+            .build(k)
+            .key(format!("store-open-{id}"))
+    } else {
+        Button::new("Install")
+            .icon(&icons::PLUS)
+            .variant(ButtonVariant::Contrast)
+            .control_size(ControlSize::Small)
+            .on_press(move |s: &mut Hooked| s.install_from_store(&repo, &path))
+            .build(k)
+            .key(format!("store-install-{id}"))
+    };
+    let mut title = row()
+        .gap(8.0)
+        .center_y()
+        .child(text(st("label")).font(k.ty.ui_medium).color(k.c.text_base));
+    if e["verified"] == true {
+        title = title.child(pill(k, "hookedlabs", k.c.success.fg, k.c.success.bg));
+    }
+    for t in e["tags"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
+        title = title.child(pill(k, t, k.c.text_muted, k.c.layer_02));
+    }
+    row()
+        .key(format!("store-row-{id}"))
+        .w_full()
+        .px(16.0)
+        .py(12.0)
+        .gap(14.0)
+        .center_y()
+        .child(tile(k, &st("icon"), true, 36.0))
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(2.0)
+                .child(title)
+                .child(
+                    text(st("description"))
+                        .font(k.ty.text_xsmall)
+                        .color(k.c.text_muted)
+                        .max_lines(2)
+                        .wrap(),
+                )
+                .child(
+                    text(meta.join(" · "))
+                        .font(k.ty.text_xsmall)
+                        .color(k.c.text_faint)
+                        .truncate(),
+                ),
+        )
+        .child(action)
+}
+
+fn store(s: &Hooked, k: &Kit) -> El {
+    let e = &s.ext;
+    let filter = TextInput::new(&e.query)
+        .placeholder("Search the store")
+        .width(Some(280.0))
+        .on_edit(|s: &mut Hooked| &mut s.ext.query)
+        .build(k)
+        .key("store-filter");
+    let refresh = Button::new(if e.store_loading {
+        "Loading…"
+    } else {
+        "Refresh"
+    })
+    .icon(&icons::REFRESH)
+    .variant(ButtonVariant::Outline)
+    .control_size(ControlSize::Small)
+    .disabled(e.store_loading)
+    .on_press(|s: &mut Hooked| s.open_store(true))
+    .build(k)
+    .key("store-refresh");
+    let mut body = col()
+        .key("ext-store")
+        .w_full()
+        .max_w(WIDTH)
+        .self_center()
+        .padding(24.0)
+        .gap(20.0)
+        .child(tabs(s, k))
+        .child(
+            row()
+                .w_full()
+                .gap(10.0)
+                .center_y()
+                .child(filter)
+                .child(el().grow(1.0))
+                .child(refresh),
+        );
+    let Some(v) = e.store.as_ref() else {
+        return body.child(small(k, "Loading the store…", k.c.text_faint));
+    };
+    if let Some(err) = v["error"].as_str() {
+        body = body.child(small(
+            k,
+            format!("The store could not be read: {err}"),
+            k.c.danger.fg,
+        ));
+    }
+    let entries: Vec<&Value> = v["extensions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|x| store_matches(x, &e.query.text))
+        .collect();
+    if entries.is_empty() {
+        return body.child(small(
+            k,
+            if e.query.text.trim().is_empty() {
+                "The store lists no extension yet."
+            } else {
+                "No extension matches."
+            },
+            k.c.text_faint,
+        ));
+    }
+    body.child(group(k, "store-list", format!("EXTENSIONS · {}", entries.len()), entries.into_iter().map(|x| store_row(k, x)).collect()))
+        .child(small(
+            k,
+            "The store lists extensions published by hookedlabs and the community. Install shows what an extension adds before anything is installed. Publish yours with a pull request on hookedlabs/hooked-extensions.",
+            k.c.text_faint,
+        ))
+}
+
 fn list(s: &Hooked, k: &Kit) -> El {
     let e = &s.ext;
     let shown: Vec<&ExtInfo> = e
@@ -293,6 +481,7 @@ fn list(s: &Hooked, k: &Kit) -> El {
         .self_center()
         .padding(24.0)
         .gap(20.0)
+        .child(tabs(s, k))
         .child(
             row()
                 .w_full()
@@ -504,7 +693,7 @@ pub fn view(s: &Hooked, k: &Kit) -> El {
         .key("ext-template");
     let install = Button::new("Install from git")
         .icon(&icons::PLUS)
-        .variant(ButtonVariant::Contrast)
+        .variant(ButtonVariant::Outline)
         .control_size(ControlSize::Regular)
         .on_press(|s: &mut Hooked| s.open_install())
         .build(k)
@@ -513,6 +702,7 @@ pub fn view(s: &Hooked, k: &Kit) -> El {
     let shown = s.ext.detail.as_deref().and_then(|id| s.ext_info(id));
     let body = match shown {
         Some(e) => detail(s, k, e),
+        None if s.ext.tab == 1 => store(s, k),
         None => list(s, k),
     };
     page(

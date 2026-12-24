@@ -60,6 +60,7 @@ const REG = (globalThis[Symbol.for('hooked.extensions')] ??= {
   queue: Promise.resolve(),
 });
 REG.loads ??= new Map(); // id@hash → times loaded in this process
+REG.store ??= null; // { url, at, value?, error? }: the store index last read
 REG.versions ??= new Map(); // repo → { at, value?, error? }: what checkUpdates last read of it
 
 function bundledRoot() {
@@ -547,6 +548,73 @@ async function listVersions(repo) {
   return { repo, defaultBranch, latest, tags, branches };
 }
 
+// ── Store ───────────────────────────────────────────────────────────────────────────────────────
+
+// The store is a JSON index in a git repository of the organisation (docs/extensions.md, "Store"):
+// a list of extensions with their repository. It is read when the app asks for it, never in the
+// background. HOOKED_EXTENSION_STORE_URL points at another index (an https URL or a file).
+const STORE_URL = 'https://raw.githubusercontent.com/hookedlabs/hooked-extensions/main/index.json';
+const STORE_TTL_MS = 3600_000;
+const STORE_FETCH_TIMEOUT_MS = 15_000;
+const storeUrl = () => process.env.HOOKED_EXTENSION_STORE_URL || STORE_URL;
+const cut = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+
+// One entry of the index as the app may use it, or null when it is unusable. Only https
+// repositories: the store never points at this machine's files or at an ssh key.
+function storeEntry(x) {
+  if (!x || typeof x !== 'object' || !EXTENSION_ID.test(String(x.id || ''))) return null;
+  if (typeof x.repo !== 'string' || !/^https:\/\/\S+$/.test(x.repo)) return null;
+  const sub = typeof x.path === 'string' && x.path ? x.path : '.';
+  if (sourceError({ repo: x.repo, ref: 'main', path: sub })) return null;
+  return {
+    id: x.id, label: cut(x.label, 80) || x.id, description: cut(x.description, 400), icon: cut(x.icon, 40) || 'package',
+    repo: x.repo, path: sub, publisher: cut(x.publisher, 80), verified: x.verified === true,
+    homepage: typeof x.homepage === 'string' && /^https:\/\//.test(x.homepage) ? x.homepage : null,
+    tags: Array.isArray(x.tags) ? x.tags.filter((t) => typeof t === 'string').slice(0, 6).map((t) => t.slice(0, 24)) : [],
+  };
+}
+
+async function fetchStore(url) {
+  if (url.startsWith('file://')) return JSON.parse(fs.readFileSync(new URL(url), 'utf8'));
+  if (!url.startsWith('https://')) throw new Error('the store URL must be https');
+  const res = await fetch(url, { headers: { 'User-Agent': 'hooked', Accept: 'application/json' }, signal: AbortSignal.timeout(STORE_FETCH_TIMEOUT_MS) });
+  if (!res.ok) throw new Error(`the store answered ${res.status}`);
+  return res.json();
+}
+
+// The store's extensions, each with what this hooked has of it: bundled (that id ships with hooked,
+// it cannot be installed), installed (its version, ref and update), or nothing. Read at most once an
+// hour unless `refresh`; a failed read keeps the last good list and says why.
+async function readStore({ refresh = false } = {}) {
+  const url = storeUrl();
+  let cur = REG.store?.url === url ? REG.store : null;
+  if (refresh || !cur || Date.now() - cur.at > STORE_TTL_MS) {
+    try {
+      const raw = await fetchStore(url);
+      const list = (Array.isArray(raw?.extensions) ? raw.extensions : []).map(storeEntry).filter(Boolean);
+      const seen = new Set();
+      cur = { url, at: Date.now(), value: list.filter((e) => !seen.has(e.id) && seen.add(e.id)) };
+    } catch (e) {
+      cur = { url, at: Date.now(), value: cur?.value || null, error: e.message || String(e) };
+    }
+    REG.store = cur;
+  }
+  const bundled = bundledRoot();
+  const extensions = (cur.value || []).map((e) => {
+    const loaded = REG.loaded.get(e.id);
+    const origin = loaded ? readOrigin(loaded.dir) : null;
+    const isBundled = !!bundled && fs.existsSync(path.join(bundled, e.id, 'extension.json'));
+    return {
+      ...e,
+      bundled: isBundled,
+      installed: loaded && !isBundled
+        ? { version: loaded.manifest?.version || '', ref: origin?.ref || null, fromStore: origin?.repo === e.repo, enabled: enabled(loaded), update: updateOf(loaded) }
+        : null,
+    };
+  });
+  return { url, fetchedAt: new Date(cur.at).toISOString(), error: cur.error || null, extensions };
+}
+
 // ── Updates of extensions installed from git ──────────────────────────────────────────────────
 
 const UPDATES_EVERY_MS = 6 * 3600_000;
@@ -1015,7 +1083,7 @@ function extensionToolsOn(id, settings = readSettings()) {
 
 export {
   matchRoute,
-  bootExtensions, extensionsBooting, extensionsReady, extensionsAfterResume, reloadExtension, installExtension, listVersions, checkUpdates, applyUpdates, applyExtensionSettings, listExtensions, extensionEnabled,
+  bootExtensions, extensionsBooting, extensionsReady, extensionsAfterResume, reloadExtension, installExtension, listVersions, checkUpdates, applyUpdates, readStore, applyExtensionSettings, listExtensions, extensionEnabled,
   enabledExtensionIds, extensionAvailability, extensionToolFiles, sessionToolFiles, sessionInstructions, reservedTags, suggestSessionTags, extensionLabel, dispatchExtensionRoute, callExtensionRoute, extensionOffResponse,
   getExtensionSettings, saveExtensionSettings, extensionToolsOn, setExtensionsNotifier, emitExtensionEvent,
 };

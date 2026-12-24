@@ -160,6 +160,28 @@ pub struct ExtState {
     pub query: rune::TextEdit,
     pub scope: usize,
     pub detail: Option<String>,
+    /// The page's tab: 0 installed, 1 store.
+    pub tab: usize,
+    /// The store's answer (`GET /api/extensions/store`), and whether it is being read.
+    pub store: Option<Value>,
+    pub store_loading: bool,
+}
+
+/// Whether a store entry matches the filter: its id, label, description, publisher or tags.
+pub fn store_matches(e: &Value, query: &str) -> bool {
+    let q = query.trim().to_lowercase();
+    q.is_empty()
+        || ["id", "label", "description", "publisher"]
+            .iter()
+            .filter_map(|k| e[*k].as_str())
+            .chain(
+                e["tags"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str),
+            )
+            .any(|t| t.to_lowercase().contains(&q))
 }
 
 /// The version the dialog picks when none is typed: the latest release, else the default branch.
@@ -832,6 +854,9 @@ impl Hooked {
                         s.ext.install_ref = rune::TextEdit::default();
                         s.ext.install_path = rune::TextEdit::default();
                         s.close_install();
+                        // The store shows what is installed: read it again next time.
+                        s.ext.store = None;
+                        s.ext.tab = 0;
                         s.open_extension_detail(&id);
                     }
                     Ok(v) => {
@@ -849,6 +874,44 @@ impl Hooked {
                 }
             },
         );
+    }
+
+    /// Shows the store tab, and reads the store when it was never read (`refresh`: read it again).
+    pub fn open_store(&mut self, refresh: bool) {
+        self.ext.tab = 1;
+        self.ext.detail = None;
+        if self.ext.store_loading || (self.ext.store.is_some() && !refresh) {
+            return;
+        }
+        self.ext.store_loading = true;
+        let url = if refresh {
+            "/api/extensions/store?refresh"
+        } else {
+            "/api/extensions/store"
+        };
+        self.spawn(
+            move || api::get(url),
+            |s, r, _| {
+                s.ext.store_loading = false;
+                s.ext.store = Some(r.unwrap_or_else(|e| json!({ "error": e, "extensions": [] })));
+            },
+        );
+    }
+
+    /// Install, from the store: the install dialog, filled with the entry's repository, checking
+    /// its latest release. The user still sees what it adds and confirms.
+    pub fn install_from_store(&mut self, repo: &str, path: &str) {
+        self.ext.install = rune::TextEdit::new(repo.to_string());
+        self.ext.install_ref = rune::TextEdit::default();
+        self.ext.install_path = rune::TextEdit::new(if path == "." {
+            String::new()
+        } else {
+            path.to_string()
+        });
+        self.ext.preview = None;
+        self.ext.versions = None;
+        self.open_install();
+        self.check_install();
     }
 
     pub fn open_extension_detail(&mut self, id: &str) {
@@ -1007,6 +1070,16 @@ fn fetch_settings(ids: Vec<String>) -> Vec<(String, Value)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn filters_the_store_by_its_words() {
+        let e = json!({ "id": "incident-io", "label": "incident.io", "description": "Incidents.", "publisher": "hookedlabs", "tags": ["ops"] });
+        assert!(store_matches(&e, ""));
+        assert!(store_matches(&e, "INCIDENT"));
+        assert!(store_matches(&e, "hookedlabs"));
+        assert!(store_matches(&e, "ops"));
+        assert!(!store_matches(&e, "grafana"));
+    }
 
     #[test]
     fn picks_the_latest_release_and_reads_an_update() {
