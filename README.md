@@ -138,7 +138,7 @@ only. Every shortcut can be rebound in the settings.
 
 GitHub, Cron and Flows are extensions: each can be switched off as a whole in
 Settings → Extensions (page, background work, settings and the tools sessions get). More can be
-installed from any git repository from the Extensions page (Install from git), with no restart. See
+installed from the store of the Extensions page, or from any git repository (Install from git), with no restart. See
 [docs/extensions.md](docs/extensions.md).
 
 | Extension | What it brings |
@@ -458,4 +458,6 @@ Nothing leaves your machine. `events.jsonl` only stores metadata (event, session
 name), never the content of your messages. The only outbound calls are the ones Claude Code itself
 makes, plus `gh` for the GitHub page, Anthropic's usage endpoint for the rate-limit gauges and, once
 an hour, a download of the pre-release manifest from github.com so the apps can offer updates
-(`HOOKED_NO_UPDATE_CHECK=1` turns it off).
+(`HOOKED_NO_UPDATE_CHECK=1` turns it off). The Extensions page adds the store index from
+github.com when its Store tab opens, and the repositories of the extensions installed from git,
+read every six hours to find their updates.

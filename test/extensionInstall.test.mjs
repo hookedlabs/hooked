@@ -157,6 +157,42 @@ describe('updates', () => {
   });
 });
 
+describe('readStore', () => {
+  it('lists the usable entries of the index, with what this hooked has of each', async () => {
+    const index = path.join(TMP, 'index.json');
+    fs.writeFileSync(index, JSON.stringify({ extensions: [
+      { id: 'hello', label: 'Hello', description: 'Says hello.', repo: 'https://example.com/hello.git', publisher: 'hookedlabs', verified: true },
+      { id: 'hello', label: 'Duplicate', repo: 'https://example.com/other.git' },
+      { id: 'shipped', label: 'Shipped', repo: 'https://example.com/shipped.git' },
+      { id: 'fresh', label: 'Fresh', repo: 'https://example.com/fresh.git', path: 'ext/fresh', tags: ['ops'] },
+      { id: 'local', repo: 'file:///etc' },
+      { id: 'sshed', repo: 'git@example.com:x/y.git' },
+      { id: 'Bad Id', repo: 'https://example.com/x.git' },
+      { id: 'escape', repo: 'https://example.com/x.git', path: '../up' },
+    ] }));
+    fs.mkdirSync(path.join(BUNDLED, 'shipped'), { recursive: true });
+    fs.writeFileSync(path.join(BUNDLED, 'shipped', 'extension.json'), '{}');
+    process.env.HOOKED_EXTENSION_STORE_URL = 'file://' + index;
+    try {
+      const st = await ext.readStore({ refresh: true });
+      expect(st.error).toBeNull();
+      expect(st.extensions.map((e) => e.id)).toEqual(['hello', 'shipped', 'fresh']);
+      const [hello, shipped, fresh] = st.extensions;
+      expect(hello).toMatchObject({ label: 'Hello', verified: true, bundled: false, installed: { fromStore: false, version: expect.any(String) } });
+      expect(shipped).toMatchObject({ bundled: true, installed: null });
+      expect(fresh).toMatchObject({ path: 'ext/fresh', tags: ['ops'], verified: false, installed: null });
+
+      fs.writeFileSync(index, 'not json');
+      const again = await ext.readStore({ refresh: true });
+      expect(again.error).toMatch(/JSON/);
+      expect(again.extensions.map((e) => e.id)).toEqual(['hello', 'shipped', 'fresh']);
+    } finally {
+      delete process.env.HOOKED_EXTENSION_STORE_URL;
+      fs.rmSync(path.join(BUNDLED, 'shipped'), { recursive: true, force: true });
+    }
+  });
+});
+
 describe('canInstallExtensions', () => {
   const local = { host: 'localhost:4123' };
   it('refuses a request another site sent, whatever the mode', () => {
