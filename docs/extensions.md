@@ -18,7 +18,6 @@ one needs no rebuild and no restart, so no driven session is cut.
 | Cron | `extensions/cron` | full contract | Scheduled sessions: a prompt launched on a five-field cron schedule |
 | Trace | `extensions/trace` | full contract | The Trace lens of a session (tool calls as a timed waterfall) |
 | Artifacts | `extensions/artifacts` | full contract | `/api/artifacts`: the claude.ai artifacts a session produced, for the desktop app's Artifacts lens (off by default) |
-| Grafana views | `extensions/grafana` | full contract | `show_query`, and View on a Grafana tool call or a promql/logql block: a live chart window (off by default) |
 | Show your work | `extensions/show-work` | full contract | `show_image`, `show_video`, `show_audio` (while `showWork` is on) |
 | Panels | `extensions/panels` | full contract | `show_panel`: JavaScript panels in the desktop app (while the `showPanels` flag is on) |
 | Auto-tags | `extensions/auto-tags` | full contract | Tags new sessions from their content; Suggest in Edit tags |
@@ -43,7 +42,8 @@ In their own repositories, installed from the store: incident.io
 (hookedlabs/hooked-ext-incident-io), the PR approval gate (hookedlabs/hooked-ext-pr-gate: the
 `request_pr_approval` tool and its instructions; the wait stays in the core, below) and Universal
 Artifacts (hookedlabs/hooked-ext-universal-artifacts; its session lens is native code of the
-desktop app, shown while the extension with that id is on).
+desktop app, shown while the extension with that id is on) and Grafana views
+(hookedlabs/hooked-ext-grafana; its floating window and View chips are native code of the apps).
 
 ## Where they live
 
