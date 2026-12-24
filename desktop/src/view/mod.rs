@@ -607,9 +607,8 @@ fn topbar(s: &Hooked, k: &Kit, inset: f32, layer: &mut Vec<El>) -> El {
         // Open incidents still show when their tab is tucked away.
         let pending = hidden
             .iter()
-            .any(|t| t.4 == Page::Incidents)
-            .then(|| s.inc.mine_open())
-            .filter(|n| *n > 0);
+            .filter_map(|t| s.page_badge(t.4))
+            .reduce(|a, b| a + b);
         let mut trigger = row()
             .key("tb-more")
             .role("button")
@@ -659,9 +658,7 @@ fn topbar(s: &Hooked, k: &Kit, inset: f32, layer: &mut Vec<El>) -> El {
             let mut item = MenuItem::new(label)
                 .icon(icon)
                 .on_select(move |s: &mut Hooked| s.go(page));
-            if page == Page::Incidents
-                && let Some(n) = pending
-            {
+            if let Some(n) = s.page_badge(page) {
                 item = item.badge(n.to_string());
             }
             menu = menu.item(item);
@@ -688,7 +685,7 @@ fn topbar(s: &Hooked, k: &Kit, inset: f32, layer: &mut Vec<El>) -> El {
                 .child(deck)
                 .children(s.nav_tab("sessions").then_some(sessions))
                 .children(shown.into_iter().map(|(_, key, label, icon, page)| {
-                    let badge = (page == Page::Incidents).then(|| s.inc.mine_open());
+                    let badge = s.page_badge(page);
                     space(key, label, icon, s.page == page, badge)
                         .on_press(move |s: &mut Hooked| s.go(page))
                 }))
@@ -857,7 +854,12 @@ fn unit_rows(s: &Hooked, u: &crate::organize::Unit<'_>, k: &Kit, layer: &mut Vec
             folded_at = None;
             // A member heading others folds them like a group head.
             let subtree: Vec<&Session> = std::iter::once(*c)
-                .chain(u.children[i + 1..].iter().copied().take_while(|x| depth_of(x) > depth))
+                .chain(
+                    u.children[i + 1..]
+                        .iter()
+                        .copied()
+                        .take_while(|x| depth_of(x) > depth),
+                )
                 .collect();
             let heads = subtree.len() > 1;
             out.push(session_row(
@@ -990,8 +992,7 @@ fn session_row(
     } else {
         s.title_of(x)
     };
-    let selected =
-        !gone && s.page == Page::Session && s.selected.as_deref() == Some(x.id.as_str());
+    let selected = !gone && s.page == Page::Session && s.selected.as_deref() == Some(x.id.as_str());
     let renaming = s
         .renaming
         .as_ref()

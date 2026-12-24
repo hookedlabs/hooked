@@ -51,9 +51,18 @@ pub struct ExtInfo {
     pub enabled: bool,
     pub active: bool,
     pub errors: Vec<Value>,
+    /// The count it shows next to its page (`ctx.setBadge`), while it runs.
+    pub badge: Option<Value>,
 }
 
 impl ExtInfo {
+    pub fn badge_count(&self) -> Option<usize> {
+        self.badge.as_ref()?["count"]
+            .as_u64()
+            .filter(|n| *n > 0)
+            .map(|n| n as usize)
+    }
+
     /// The API route of its declarative desktop view, if it has one.
     pub fn view_route(&self) -> Option<&str> {
         self.desktop.as_ref()?["view"].as_str()
@@ -366,6 +375,39 @@ impl SettingsForm {
 impl Hooked {
     pub fn ext_info(&self, id: &str) -> Option<&ExtInfo> {
         self.ext.list.iter().find(|e| e.id == id)
+    }
+
+    /// The count next to a page in the navigation: open incidents, or an extension's badge.
+    pub fn page_badge(&self, page: Page) -> Option<usize> {
+        match page {
+            Page::Incidents => Some(self.inc.mine_open()).filter(|n| *n > 0),
+            Page::Ext(id) => self.ext_info(id).and_then(ExtInfo::badge_count),
+            _ => None,
+        }
+    }
+
+    /// A notification an extension sent (`ctx.notify`, the stream's `extensionNotify`).
+    pub fn extension_notification(&self, n: &Value) {
+        let Some(id) = n["extension"].as_str() else {
+            return;
+        };
+        if !self.notify || !self.extension_on(id) {
+            return;
+        }
+        let (title, body) = (
+            n["title"].as_str().unwrap_or(""),
+            n["body"].as_str().unwrap_or(""),
+        );
+        let key = format!("ext-{id}-{}", n["key"].as_str().unwrap_or(""));
+        let open = &n["open"];
+        match (open["session"].as_str(), open["url"].as_str()) {
+            (Some(sid), _) => crate::tray::notify_link(&key, title, body, "session", sid),
+            (_, Some(url)) => crate::tray::notify_link(&key, title, body, "url", url),
+            _ => {
+                let target = format!("{id}\n{}", open["view"].as_str().unwrap_or(""));
+                crate::tray::notify_link(&key, title, body, "ext", &target);
+            }
+        }
     }
 
     /// Whether an extension is on: what the service's list says once loaded, else the switches of
@@ -690,6 +732,17 @@ mod tests {
             "main"
         );
         assert!(install_source("  ").is_err());
+    }
+
+    #[test]
+    fn reads_the_badge_an_extension_sets() {
+        let info = |badge: Value| ExtInfo {
+            badge: Some(badge),
+            ..Default::default()
+        };
+        assert_eq!(info(json!({ "count": 3 })).badge_count(), Some(3));
+        assert_eq!(info(json!({ "count": 0 })).badge_count(), None);
+        assert_eq!(ExtInfo::default().badge_count(), None);
     }
 
     fn list() -> Vec<ExtInfo> {

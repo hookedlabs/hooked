@@ -171,6 +171,18 @@ Folders starting with `.` or ending in `.next` / `.prev` are ignored (the stagin
   route), `button`. Actions: `{ post, body, confirm }`, `{ view }`, `{ open: { session } }`,
   `{ open: { url } }`. A `post` answers `{ flash, error, errors, view }` (`view`: the path to show
   next). An unknown node renders as a notice.
+- **Selectable list**: a `list` with `select: { id, hint?, actions }` gets a checkbox per item, a
+  "select all" box and a bar with `actions` (buttons). A button of the bar posts its body plus
+  `selected`, the keys of the picked items in the order they were picked. A bar button with
+  `min: n` stays off until n items are picked (1 by default). An item with `selectable: false`
+  has no checkbox. Items that leave the list leave the selection, and a successful post clears it.
+- **Badge and notifications.** `ctx.setBadge({ count })` shows a count next to the extension's page
+  in the navigation (and on the More menu when the page sits there); `{ count: 0 }` or `null` hides
+  it, and a stop clears it. `GET /api/extensions` lists it as `badge`. `ctx.notify({ key, title,
+  body, open })` sends a system notification to the apps that have notifications on: a click opens
+  `open`, which is `{ view }` (a path of the extension's page, the page itself by default),
+  `{ session }` or `{ url }` (http or https). A notification replaces an earlier one with the same
+  `key`. Both are meant for background work in `start()`: a poll that finds something new.
 
 ## Settings (`settings.json`)
 
@@ -258,7 +270,8 @@ and `test/extensions.test.mjs` pins the list.
   (`resultEnvelope`, `modelJson`, `objFromBraces`); kept for api 1 extensions, not for new code:
   `resolveClaudeBin`, `loginEnv`, `runClaude`, `runPiHeadless`, `piAgentDir`; usage
   (`currentUtilization`, `accountLimit`, `buildStats`, `DIGEST_PROMPT_PREFIX`); HTTP and events
-  (`json`, `ok`, `fail`, `err400`, `readJson`, `toPromise`, `broadcast`, `openWindow`); `log`;
+  (`json`, `ok`, `fail`, `err400`, `readJson`, `toPromise`, `broadcast`, `openWindow`); the apps
+  (`setBadge`, `notify`, see "Badge and notifications"); `log`;
   this hooked (`port`, `hookedVersion`); the caller of a route as the core's guard authenticated it
   (`principalOf`, `requestAddress`, `requestRateKey`, `isOwner`, `publicOrigin`); authentication
   (`authMode`, `registerTokenVerifier`, `unregisterTokenVerifier`, `internalToken`); other machines'

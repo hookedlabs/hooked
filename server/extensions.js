@@ -78,7 +78,9 @@ function roots() {
 // Folders the launcher is moving in or out (`<id>.next`, `<id>.prev`) and hidden ones are not extensions.
 function candidateFolders(root) {
   let names = [];
-  try { names = fs.readdirSync(root.dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name); } catch (_) { return []; }
+  // A symlinked folder counts: a developer links the clone of an extension in place.
+  const isDir = (d) => d.isDirectory() || (d.isSymbolicLink() && fs.statSync(path.join(root.dir, d.name), { throwIfNoEntry: false })?.isDirectory());
+  try { names = fs.readdirSync(root.dir, { withFileTypes: true }).filter(isDir).map((d) => d.name); } catch (_) { return []; }
   return names
     .filter((n) => !n.startsWith('.') && !n.endsWith('.next') && !n.endsWith('.prev'))
     .filter((n) => fs.existsSync(path.join(root.dir, n, 'extension.json')))
@@ -351,6 +353,11 @@ async function loadExtension(scan) {
   entry.ctx = buildContext({
     id: scan.id, service: REG.service, reservedTags,
     extensionActive: (other) => { const e = REG.loaded.get(other); return !!e && isActive(e, readSettings()); },
+    setBadge: (badge) => {
+      if (JSON.stringify(entry.badge ?? null) === JSON.stringify(badge)) return;
+      entry.badge = badge;
+      if (REG.loaded.get(scan.id) === entry) notify();
+    },
   });
   const apiFactory = await importFrom('api.js');
   if (apiFactory) entry.routes = apiFactory(entry.ctx) || {};
@@ -407,6 +414,7 @@ function deactivate(entry) {
   unsubscribeExtension(entry.id);
   unregisterAgentExtension(AGENT_PREFIX + entry.id);
   guard(entry, 'stop', () => entry.lifecycle.stop?.());
+  entry.badge = null;
 }
 
 function notify() {
@@ -655,6 +663,7 @@ function describe(entry, settings) {
     enabled: enabled(entry, settings), available: available(entry), active: isActive(entry, settings),
     tools: entry.tools,
     errors: entry.errors,
+    badge: entry.running ? entry.badge ?? null : null,
   };
 }
 

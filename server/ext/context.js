@@ -55,7 +55,25 @@ const EXTENSION_API = 1;
 
 // `reservedTags` lists the status tags features own (the registry's); `extensionActive(id)` says
 // whether another extension is loaded, switched on and running.
-function buildContext({ id, service, reservedTags = () => ['incognito'], extensionActive = () => false }) {
+// { count: n > 0 } → the badge; anything else hides it.
+function normalizeBadge(b) {
+  const count = Math.floor(Number(b?.count));
+  return Number.isFinite(count) && count > 0 ? { count: Math.min(count, 999) } : null;
+}
+
+const cut = (v, max) => String(v ?? '').slice(0, max);
+
+// What the apps get from ctx.notify: a title, a body and what a click opens. null when unusable.
+function normalizeNotification(id, n) {
+  if (!n || typeof n !== 'object' || !String(n.title || '').trim()) return null;
+  const o = n.open && typeof n.open === 'object' ? n.open : {};
+  const open = typeof o.session === 'string' ? { session: o.session }
+    : typeof o.url === 'string' && /^https?:\/\//.test(o.url) ? { url: o.url }
+      : { view: typeof o.view === 'string' ? cut(o.view, 500) : '' };
+  return { extension: id, key: cut(n.key || Date.now().toString(36), 120), title: cut(n.title, 200), body: cut(n.body, 500), open };
+}
+
+function buildContext({ id, service, reservedTags = () => ['incognito'], extensionActive = () => false, setBadge = () => {} }) {
   const dataDir = path.join(HOOKED_DIR, 'extension-data', id);
   return Object.freeze({
     id,
@@ -120,6 +138,12 @@ function buildContext({ id, service, reservedTags = () => ['incognito'], extensi
     // `props` also at the top level: the desktop and Android apps read a Grafana view there, as the
     // core's `showQuery` event had it (`spec`). Drop once they read `props`.
     openWindow: (props, { session = null } = {}) => broadcastEvent('extensionWindow', { ...props, extension: id, props, session }),
+    // The count shown next to the extension's page in the navigation ({ count } or null to hide it).
+    setBadge: (badge) => setBadge(normalizeBadge(badge)),
+    // A system notification in the apps. A click opens `open`: { view } (a path of the extension's
+    // page), { session } or { url }; the extension's page when absent. `key` replaces an earlier
+    // notification with the same key.
+    notify: (n) => { const out = normalizeNotification(id, n); if (out) broadcastEvent('extensionNotify', { extensionNotify: out }); return !!out; },
     log: (...args) => console.log(`[hooked] extension ${id}:`, ...args),
     // This hooked: its port and its version (package.json).
     port: PORT,
@@ -145,4 +169,4 @@ function buildContext({ id, service, reservedTags = () => ['incognito'], extensi
   });
 }
 
-export { EXTENSION_API, buildContext };
+export { EXTENSION_API, buildContext, normalizeBadge, normalizeNotification };
