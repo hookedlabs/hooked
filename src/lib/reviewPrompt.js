@@ -10,7 +10,8 @@
  * The receiving session is NOT guaranteed to have the hooked MCP server: it is only certain for
  * sessions launched by hooked itself (cf. server/agent.js, hookedMcpServer). Hence three
  * precautions, each learned from a session that fixed the code but couldn't answer the threads:
- *   - tools are named by their FULL MCP name (mcp__hooked__…) so ToolSearch `select:` finds them;
+ *   - tools are named by their FULL MCP name (mcp__hooked__…) so ToolSearch `select:` finds them,
+ *     then by the names pi (hooked_…) and ACP agents (the bare tool of the hooked server) give them;
  *   - the LITERAL session id is embedded — a session does not know its own hooked id;
  *   - an HTTP fallback on the local hooked API is spelled out (the MCP server is a thin proxy of
  *     that same endpoint, cf. src/routes/api/review/+server.js), usable with plain curl.
@@ -33,7 +34,7 @@ export function threadInstructions(sessionId) {
   return (
     `Reply in the thread with the hooked MCP tool mcp__hooked__reply_review_comment ` +
     `(id: "${sessionId}", thread_id above). Do NOT close the thread — closing is the reviewer's ` +
-    `call, and there is no tool for it. If that MCP tool is unavailable, POST the same reply to ` +
+    `call, and there is no tool for it. (pi names it hooked_reply_review_comment, other agents reply_review_comment of the hooked server). If that MCP tool is unavailable, POST the same reply to ` +
     `the local hooked API instead: curl -sS -X POST ${api} -H 'content-type: application/json' ` +
     `-d '{"id":"${sessionId}","action":"reply","threadId":"<thread_id>","text":"<your reply>","author":"${AGENT_AUTHOR}"}'. ` +
     `Keep your chat answer to a one-line summary — the details belong in the thread.`
@@ -61,7 +62,7 @@ export function reviewRequestPrompt(sessionId, { scope, rev = null, files, open,
     `style nits. Do NOT change any code: this is a review, fixes come once I answer in the threads.\n\n` +
     `Report EACH finding as its own inline thread with the hooked MCP tool ` +
     `mcp__hooked__add_review_comment (id: "${sessionId}", file: absolute path, line / end_line: ` +
-    `${lines}; text: what is wrong, why it matters and the fix you suggest, in Markdown). If that MCP ` +
+    `${lines}; text: what is wrong, why it matters and the fix you suggest, in Markdown). (pi names it hooked_add_review_comment, other agents add_review_comment of the hooked server). If that MCP ` +
     `tool is unavailable, POST each finding to the local hooked API instead: curl -sS -X POST ${api} ` +
     `-H 'content-type: application/json' -d '{"id":"${sessionId}","action":"claude-comment",` +
     `"file":"<path>","start":<line>,"end":<end_line>,"text":"<finding>"}'. ` +

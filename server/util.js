@@ -156,8 +156,12 @@ function showToolPaths(toolName, input, cwd) {
     .map((f) => (path.isAbsolute(f) ? f : path.resolve(cwd || '', f)));
 }
 // One of hooked's own tools under Claude's name, whatever the engine calls it: hooked_<tool> (pi),
-// mcp_hooked.<tool> (Vibe).
-const hookedToolName = (name) => String(name || '').replace(/^(?:hooked_|mcp_hooked\.)/, 'mcp__hooked__');
+// mcp_hooked.<tool> or mcp_hooked_<tool> (ACP agents such as Vibe), hooked.<tool>.
+const HOOKED_PREFIX = /^(?:mcp__hooked__|hooked_|mcp_hooked[._]|hooked\.)/;
+const hookedToolName = (name) => String(name || '').trim().replace(HOOKED_PREFIX, 'mcp__hooked__');
+// The bare name of one of hooked's tools (`suggest_session`) under any engine's name, else null.
+// For an ACP agent pass the call's title: its `name` is a kind (`other`, `execute`).
+const hookedTool = (name) => { const n = String(name || '').trim(); return HOOKED_PREFIX.test(n) ? n.replace(HOOKED_PREFIX, '') : null; };
 const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
 const list = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object').slice(0, 30) : []);
@@ -180,10 +184,10 @@ function toolShowWork(toolName, input, cwd) {
 }
 
 // The Side quests extension's suggest_session: something the session noticed off its task, offered
-// to the user as a session to start. Claude sees it as mcp__hooked__…, pi as hooked_…. 
-const SIDE_QUEST_TOOL = /^(?:mcp__hooked__|mcp_hooked\.|hooked_)?suggest_session$/;
+// to the user as a session to start, under any engine's name (hookedTool), or bare.
 function toolSideQuest(toolName, input, cwd) {
-  if (!SIDE_QUEST_TOOL.test(toolName || '') || !input || typeof input !== 'object') return null;
+  const n = String(toolName || '').trim();
+  if ((hookedTool(n) || n) !== 'suggest_session' || !input || typeof input !== 'object') return null;
   const prompt = str(input.prompt, 8000).trim();
   if (!prompt) return null;
   const qcwd = str(input.cwd, 1000).trim();
@@ -252,4 +256,4 @@ function toolArtifacts(toolName, input, toolUseResult, cwd) {
   };
 }
 
-export { readdirSafe, statSafe, textOf, cleanPrompt, truncTitle, chatText, toolDetail, toolResultText, toolInputText, toolDiffOps, toolSendFiles, toolShowWork, SHOW_TOOLS, showToolKind, showToolPaths, hookedToolName, toolTodos, toolSideQuest, toolArtifacts, ARTIFACT_TOOLS, SUPPORTED_ARTIFACT_TYPES };
+export { readdirSafe, statSafe, textOf, cleanPrompt, truncTitle, chatText, toolDetail, toolResultText, toolInputText, toolDiffOps, toolSendFiles, toolShowWork, SHOW_TOOLS, showToolKind, showToolPaths, hookedToolName, hookedTool, toolTodos, toolSideQuest, toolArtifacts, ARTIFACT_TOOLS, SUPPORTED_ARTIFACT_TYPES };

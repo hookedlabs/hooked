@@ -9,7 +9,7 @@
  * Union dédupliquée par id, dans l'ordre de PREMIÈRE apparition ; l'id de la session courante
  * est toujours exclu (une conversation ne se liste jamais elle-même).
  */
-import { toolResultText } from './util.js';
+import { toolResultText, hookedTool } from './util.js';
 import { transcriptRows } from './transcriptCache.js';
 
 // `[label](/session/<id>)` — 1 = label, 2 = id (ni /, ?, #, ) ni espace dans l'id).
@@ -57,7 +57,7 @@ function buildSubSessions(fp, selfId) {
       for (const b of j.message.content) {
         if (b.type === 'text' && b.text) {
           scanText(b.text);
-        } else if (b.type === 'tool_use' && b.name === 'mcp__hooked__start_session' && b.id) {
+        } else if (b.type === 'tool_use' && hookedTool(b.name) === 'start_session' && b.id) {
           const res = results.get(b.id);
           const m = res ? RAW_SESSION_LINK.exec(res) : null; // 1er /session/<id> du résultat = session créée
           if (m) add(m[1], '', 'created');
