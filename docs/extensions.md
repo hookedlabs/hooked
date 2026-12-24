@@ -226,7 +226,7 @@ the core's settings code names an extension.
     (`promptLibrary`).
   - A top-level entry needs a `default` (an object's comes from its properties) that passes its own rules.
 - **Automatic form.** An entry with a `label` (types `bool`, `integer`, `number`, `string`, `select`,
-  `list` of strings; plus `placeholder`, `hint`) is rendered by Settings → Extensions in the desktop
+  `list` of strings; plus `placeholder`, `hint`) is rendered by the extension's detail view (Extensions page) in the desktop
   app (native and web builds), which checks it strictly (`must be true or false`…) before saving it. Anything else
   is edited by a settings section of the apps, through `POST /api/settings`.
 - **Reading.** `GET /api/settings`, `readSettings()` and `ctx.hookedSettings()` carry the keys of
@@ -368,10 +368,15 @@ extensions on disk that `settings.json` switches on, by id.
 
 ## Installing, updating, removing
 
-Settings → Extensions → Install from git installs an extension from any git repository, with no
-restart. Type the URL, then `#branch` or `#branch:folder` when the extension is not at the root of
-`main`. The app calls `POST /api/extensions/install` with `{ repo, ref, path }` (`id` too, to
-update that extension). The service clones the ref, checks the manifest (a valid `id`, `api: 1`, not
+The Extensions page (Settings → Extensions, or the plug in the top bar) installs an extension from
+any git repository, with no restart: Install from git, top right, asks for the repository, the
+branch or tag and the folder of the extension in it. Check fetches it and shows what it adds (a
+page, tools, settings, background work) and its commit, before anything is installed; Install then
+installs that. The page's detail view of an extension installed from git has an Update button.
+
+The app calls `POST /api/extensions/install` with `{ repo, ref, path }` (`id` too, to update that
+extension; `dryRun: true` for the check, which answers `{ state: 'preview', preview }` and places
+nothing). The service clones the ref, checks the manifest (a valid `id`, `api: 1`, not
 the id of a bundled extension), stages the folder as `<id>.next` with an `.origin.json`, swaps it
 with the live folder and reloads it. If the new version does not load, the service removes it and
 puts the previous one back. The answer names the id and the commit.

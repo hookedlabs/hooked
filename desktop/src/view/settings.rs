@@ -24,22 +24,113 @@ const EDITORS: [(&str, &str); 6] = [
     ("jetbrains", "JetBrains"),
 ];
 const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-static SECTIONS: [(&str, &str, &Icon); 15] = [
-    ("set-app", "This app", &icons::MONITOR),
-    ("set-clients", "Clients", &icons::REFRESH),
-    ("set-sessions", "New sessions", &icons::PLUS),
-    ("set-providers", "Providers", &icons::BOT),
-    ("set-display", "Sidebar and session", &icons::SIDEBAR),
-    ("set-service", "hooked service", &icons::ACTIVITY),
-    ("set-access", "Access", &icons::LOCK),
-    ("set-worktrees", "Worktrees", &icons::GIT_BRANCH),
-    ("set-tags", "Tags", &icons::TAG),
-    ("set-rc", "Remote control", &icons::PLUG),
-    ("set-term", "Terminal", &icons::TERMINAL),
-    ("set-keys", "Keyboard shortcuts", &icons::ZAP),
-    ("set-maint", "Maintenance", &icons::TOOL),
-    ("set-extensions", "Extensions", &icons::PLUG),
-    ("set-flags", "Feature flags", &icons::SPARKLE),
+/// The pages of Settings, in the rail's order: (key, label, icon, group, more words for the search).
+static PAGES: [(&str, &str, &Icon, &str, &str); 15] = [
+    (
+        "appearance",
+        "Appearance",
+        &icons::SUN,
+        "GENERAL",
+        "theme dark light color scheme palette coffee corners",
+    ),
+    (
+        "notifications",
+        "Notifications",
+        &icons::BELL,
+        "GENERAL",
+        "notify system incident",
+    ),
+    (
+        "navigation",
+        "Navigation",
+        &icons::SIDEBAR,
+        "GENERAL",
+        "tabs top bar default page home",
+    ),
+    (
+        "new",
+        "New sessions",
+        &icons::PLAY,
+        "SESSIONS",
+        "model effort permission mode pr approval gate show your work",
+    ),
+    (
+        "providers",
+        "Providers",
+        &icons::BOT,
+        "SESSIONS",
+        "claude pi mistral acp agent",
+    ),
+    (
+        "view",
+        "Session view",
+        &icons::MONITOR,
+        "SESSIONS",
+        "sidebar prompt cache countdown code editor session menu review layout diff",
+    ),
+    (
+        "worktrees",
+        "Worktrees",
+        &icons::GIT_BRANCH,
+        "SESSIONS",
+        "branch folder cleanup idle",
+    ),
+    (
+        "tags",
+        "Tags",
+        &icons::TAG,
+        "SESSIONS",
+        "auto tags pr review",
+    ),
+    (
+        "terminal",
+        "Terminal",
+        &icons::TERMINAL,
+        "TOOLS",
+        "font size family",
+    ),
+    (
+        "keys",
+        "Keyboard shortcuts",
+        &icons::ZAP,
+        "TOOLS",
+        "shortcut keys bindings",
+    ),
+    (
+        "service",
+        "Service and updates",
+        &icons::ACTIVITY,
+        "SYSTEM",
+        "server build update download clients digest maintenance cleanup restart",
+    ),
+    (
+        "access",
+        "Access",
+        &icons::LOCK,
+        "SYSTEM",
+        "password token login device authentication",
+    ),
+    (
+        "rc",
+        "Remote control",
+        &icons::PLUG,
+        "SYSTEM",
+        "claude remote-control daemon",
+    ),
+    (
+        "extensions",
+        "Extensions",
+        &icons::PLUG,
+        "SYSTEM",
+        "install git plugin",
+    ),
+    (
+        "advanced",
+        "Advanced",
+        &icons::SPARKLE,
+        "SYSTEM",
+        "feature flags performance diagnostics pr window log",
+    ),
 ];
 const FEATURE_FLAGS: [(&str, &str, &str); 5] = [
     (
@@ -68,7 +159,6 @@ const FEATURE_FLAGS: [(&str, &str, &str); 5] = [
         "An authenticating proxy in front of hooked (oauth2-proxy…) signs the owner in, without the password. Needs HOOKED_PROXY_AUTH_* on the server (docs/kubernetes.md) and the login mode.",
     ),
 ];
-const ACTIVE_BAND: f32 = 64.0;
 const PAD: f32 = 24.0;
 const GAP: f32 = 18.0;
 const MENU: [(&str, &str); 2] = [
@@ -419,108 +509,9 @@ fn flag(v: &Value, key: &str) -> bool {
     v[key].as_bool().unwrap_or(false)
 }
 
-/// Settings → Extensions: one row per extension the service lists, with its declarative settings
-/// underneath, then what it could not load.
-fn extensions_card(s: &Hooked, k: &Kit) -> El {
-    let note = |msg: String, color: Color| {
-        text(msg)
-            .font(k.ty.text_xsmall)
-            .color(color)
-            .wrap()
-            .w_full()
-    };
-    let source = TextInput::new(&s.ext.install)
-        .width(Some(360.0))
-        .placeholder("https://github.com/org/repo#main:folder")
-        .on_edit(|s: &mut Hooked| &mut s.ext.install)
-        .on_submit(|s: &mut Hooked, _| s.install_extension())
-        .build(k)
-        .key("ext-install-source");
-    let label = if s.ext.installing {
-        "Installing…"
-    } else {
-        "Install"
-    };
-    let install = Button::new(label)
-        .variant(ButtonVariant::Neutral)
-        .control_size(ControlSize::Regular)
-        .disabled(s.ext.installing || s.ext.install.text.trim().is_empty())
-        .on_press(|s: &mut Hooked| s.install_extension())
-        .build(k)
-        .key("ext-install");
-    let mut c = card(k, "set-extensions", "EXTENSIONS")
-        .child(line(
-            k,
-            "Install from git",
-            "A git URL, then #branch or #branch:folder if the extension is not at the root of main. Its code runs inside hooked: install only what you trust.",
-            row().gap(8.0).child(source).child(install),
-        ))
-        .child(note(
-            "Updates, and extensions with a native desktop page, go through the launcher.".into(),
-            k.c.text_faint,
-        ));
-    for e in &s.ext.list {
-        let (id, on) = (intern(&e.id), e.enabled);
-        let hint = [e.description.clone(), e.provenance()]
-            .into_iter()
-            .filter(|x| !x.is_empty())
-            .collect::<Vec<_>>()
-            .join("\n");
-        c = c
-            .child(line(
-                k,
-                &e.label,
-                &hint,
-                toggle(k, intern(&format!("ext-{id}")), on, move |s| {
-                    s.set_extension_enabled(id, !on)
-                }),
-            ))
-            .children((on && !e.active).then(|| {
-                note(
-                    "On, but not available on this machine: no page, no background work.".into(),
-                    k.c.warning.fg,
-                )
-            }))
-            .children(e.errors.iter().map(|x| {
-                note(
-                    x.as_str().map_or_else(|| x.to_string(), str::to_string),
-                    k.c.danger.fg,
-                )
-            }));
-        if let Some(form) = s.ext.settings.get(id) {
-            c = c.child(
-                col().w_full().pl(20.0).children(
-                    form.schema
-                        .iter()
-                        .map(|f| extension_setting(k, id, form, f)),
-                ),
-            );
-        }
-    }
-    let named = |v: &Value, what: &str| {
-        format!(
-            "{} · {}",
-            v["id"].as_str().unwrap_or("?"),
-            v[what].as_str().unwrap_or("")
-        )
-    };
-    c.children(
-        s.ext
-            .rejected
-            .iter()
-            .map(|r| note(format!("Not loaded: {}", named(r, "error")), k.c.danger.fg)),
-    )
-    .children(
-        s.ext
-            .pending
-            .iter()
-            .map(|p| note(named(p, "state"), k.c.text_muted)),
-    )
-}
-
 /// One declarative setting, rendered by its type. Switches and choices save at once, text fields
 /// on Enter.
-fn extension_setting(k: &Kit, id: &'static str, form: &SettingsForm, f: &Value) -> El {
+pub(super) fn extension_setting(k: &Kit, id: &'static str, form: &SettingsForm, f: &Value) -> El {
     let (kind, key) = (
         f["type"].as_str().unwrap_or(""),
         intern(f["key"].as_str().unwrap_or("")),
@@ -764,13 +755,21 @@ fn builds_block(s: &Hooked, k: &Kit) -> Option<El> {
     }
     let idle = u.busy == Busy::Idle;
     let service = ext && u.source == Source::Service;
-    let mut sources = vec![chip(k, "set-source-github".into(), "GitHub".into(), !service, |s| {
-        s.set_source(Source::Github)
-    })];
+    let mut sources = vec![chip(
+        k,
+        "set-source-github".into(),
+        "GitHub".into(),
+        !service,
+        |s| s.set_source(Source::Github),
+    )];
     if ext {
-        sources.push(chip(k, "set-source-service".into(), "This service".into(), service, |s| {
-            s.set_source(Source::Service)
-        }));
+        sources.push(chip(
+            k,
+            "set-source-service".into(),
+            "This service".into(),
+            service,
+            |s| s.set_source(Source::Service),
+        ));
     }
     let source = chips(sources);
     let shown = if service { &u.local } else { &u.releases };
@@ -838,7 +837,11 @@ fn builds_block(s: &Hooked, k: &Kit) -> Option<El> {
                     text(msg)
                         .key("set-build-log")
                         .font(k.ty.text_xsmall)
-                        .color(if danger { k.c.danger.fg } else { k.c.text_muted })
+                        .color(if danger {
+                            k.c.danger.fg
+                        } else {
+                            k.c.text_muted
+                        })
                         .wrap(),
                 );
             }
@@ -911,8 +914,16 @@ fn builds_block(s: &Hooked, k: &Kit) -> Option<El> {
     Some(block(
         k,
         "Builds",
-        &format!("This app is build {}. Pick a build to put it in place of this app, newer or older: from GitHub (every merge to main is kept) or, with the Client builds extension on, from this service, which builds the app from its own checkout on demand. It is checked against its checksum like an update, and the app restarts on it.", fmt::BUILD_COMMIT),
-        col().w_full().gap(8.0).child(source).child(list).child(actions),
+        &format!(
+            "This app is build {}. Pick a build to put it in place of this app, newer or older: from GitHub (every merge to main is kept) or, with the Client builds extension on, from this service, which builds the app from its own checkout on demand. It is checked against its checksum like an update, and the app restarts on it.",
+            fmt::BUILD_COMMIT
+        ),
+        col()
+            .w_full()
+            .gap(8.0)
+            .child(source)
+            .child(list)
+            .child(actions),
     ))
 }
 
@@ -1307,13 +1318,17 @@ fn access_card(s: &Hooked, k: &Kit, v: &Value) -> El {
                 .key("acc-pw-new"),
         )
         .child(
-            Button::new(if has_password { "Change" } else { "Set password" })
-                .variant(ButtonVariant::Neutral)
-                .control_size(ControlSize::Regular)
-                .disabled(!can_save)
-                .on_press(|s: &mut Hooked| s.access_save_password())
-                .build(k)
-                .key("acc-pw-save"),
+            Button::new(if has_password {
+                "Change"
+            } else {
+                "Set password"
+            })
+            .variant(ButtonVariant::Neutral)
+            .control_size(ControlSize::Regular)
+            .disabled(!can_save)
+            .on_press(|s: &mut Hooked| s.access_save_password())
+            .build(k)
+            .key("acc-pw-save"),
         );
     c = c.child(block(
         k,
@@ -1354,7 +1369,9 @@ fn access_card(s: &Hooked, k: &Kit, v: &Value) -> El {
                 .child(
                     Switch::new(a.tok_drive)
                         .label("Can drive sessions")
-                        .on_toggle(|s: &mut Hooked| s.pages.access.tok_drive = !s.pages.access.tok_drive)
+                        .on_toggle(|s: &mut Hooked| {
+                            s.pages.access.tok_drive = !s.pages.access.tok_drive
+                        })
                         .build(k)
                         .key("acc-tok-drive"),
                 )
@@ -1379,10 +1396,12 @@ fn access_card(s: &Hooked, k: &Kit, v: &Value) -> El {
                     .fill(k.c.surface_raised)
                     .border(1.0, k.c.info.border)
                     .child(
-                        text(format!("Token “{name}”: copy it now, it will not be shown again."))
-                            .font(k.ty.text_small)
-                            .color(k.c.text_base)
-                            .wrap(),
+                        text(format!(
+                            "Token “{name}”: copy it now, it will not be shown again."
+                        ))
+                        .font(k.ty.text_small)
+                        .color(k.c.text_base)
+                        .wrap(),
                     )
                     .child(text(token).font(k.ty.mono).color(k.c.text_base).wrap())
                     .child(
@@ -1400,11 +1419,9 @@ fn access_card(s: &Hooked, k: &Kit, v: &Value) -> El {
                                     .build(k)
                                     .key("acc-tok-copy"),
                             )
-                            .child(
-                                small_button(k, "Done", "acc-tok-done".into(), |s| {
-                                    s.pages.access.tok_fresh = None
-                                }),
-                            ),
+                            .child(small_button(k, "Done", "acc-tok-done".into(), |s| {
+                                s.pages.access.tok_fresh = None
+                            })),
                     ),
             );
         }
@@ -1423,10 +1440,14 @@ fn access_card(s: &Hooked, k: &Kit, v: &Value) -> El {
                             .grow(1.0)
                             .min_w(0.0)
                             .child(
-                                text(format!("{} · {}", t["name"].as_str().unwrap_or(""), scopes(t)))
-                                    .font(k.ty.text_small_medium)
-                                    .color(k.c.text_base)
-                                    .truncate(),
+                                text(format!(
+                                    "{} · {}",
+                                    t["name"].as_str().unwrap_or(""),
+                                    scopes(t)
+                                ))
+                                .font(k.ty.text_small_medium)
+                                .color(k.c.text_base)
+                                .truncate(),
                             )
                             .child(
                                 text(format!(
@@ -1440,7 +1461,11 @@ fn access_card(s: &Hooked, k: &Kit, v: &Value) -> El {
                     )
                     .child(
                         Button::new(if armed { "Revoke?" } else { "Revoke" })
-                            .variant(if armed { ButtonVariant::Danger } else { ButtonVariant::GhostMuted })
+                            .variant(if armed {
+                                ButtonVariant::Danger
+                            } else {
+                                ButtonVariant::GhostMuted
+                            })
                             .control_size(ControlSize::Small)
                             .help("Whatever uses it loses access at once (click twice)")
                             .on_press(move |s: &mut Hooked| s.access_revoke_token(rid.clone()))
@@ -1475,7 +1500,9 @@ fn access_card(s: &Hooked, k: &Kit, v: &Value) -> El {
                 .child(
                     Switch::new(a.pair_drive)
                         .label("Can drive sessions")
-                        .on_toggle(|s: &mut Hooked| s.pages.access.pair_drive = !s.pages.access.pair_drive)
+                        .on_toggle(|s: &mut Hooked| {
+                            s.pages.access.pair_drive = !s.pages.access.pair_drive
+                        })
                         .build(k)
                         .key("acc-pair-drive"),
                 )
@@ -1507,9 +1534,9 @@ fn access_card(s: &Hooked, k: &Kit, v: &Value) -> El {
                         .key("acc-pair-copy"),
                 );
             }
-            copies = copies.child(
-                small_button(k, "Done", "acc-pair-done".into(), |s| s.pages.access.pair_fresh = None),
-            );
+            copies = copies.child(small_button(k, "Done", "acc-pair-done".into(), |s| {
+                s.pages.access.pair_fresh = None
+            }));
             pair = pair.child(
                 col()
                     .key("acc-pair-fresh")
@@ -1525,7 +1552,10 @@ fn access_card(s: &Hooked, k: &Kit, v: &Value) -> El {
                             .color(k.c.text_base),
                     )
                     .children((!link.is_empty()).then(|| {
-                        text(link.clone()).font(k.ty.mono).color(k.c.text_muted).wrap()
+                        text(link.clone())
+                            .font(k.ty.mono)
+                            .color(k.c.text_muted)
+                            .wrap()
                     }))
                     .child(copies),
             );
@@ -1542,7 +1572,10 @@ fn access_card(s: &Hooked, k: &Kit, v: &Value) -> El {
                     .child(
                         text(format!(
                             "{} · {} · pending until {}",
-                            p["name"].as_str().filter(|n| !n.is_empty()).unwrap_or("unnamed device"),
+                            p["name"]
+                                .as_str()
+                                .filter(|n| !n.is_empty())
+                                .unwrap_or("unnamed device"),
                             scopes(p),
                             when(&p["expiresAt"])
                         ))
@@ -1552,11 +1585,12 @@ fn access_card(s: &Hooked, k: &Kit, v: &Value) -> El {
                         .grow(1.0)
                         .min_w(0.0),
                     )
-                    .child(
-                        small_button(k, "Cancel", format!("acc-code-rm-{id}"), move |s| {
-                            s.access_cancel_pair_code(cid.clone())
-                        }),
-                    ),
+                    .child(small_button(
+                        k,
+                        "Cancel",
+                        format!("acc-code-rm-{id}"),
+                        move |s| s.access_cancel_pair_code(cid.clone()),
+                    )),
             );
         }
         c = c.child(block(
@@ -1570,7 +1604,11 @@ fn access_card(s: &Hooked, k: &Kit, v: &Value) -> El {
         c = c.child(
             text(a.msg.clone())
                 .font(k.ty.text_small)
-                .color(if a.msg.starts_with('✗') { k.c.danger.fg } else { k.c.text_muted })
+                .color(if a.msg.starts_with('✗') {
+                    k.c.danger.fg
+                } else {
+                    k.c.text_muted
+                })
                 .wrap()
                 .w_full(),
         );
@@ -1603,19 +1641,31 @@ fn downloads_block(s: &Hooked, k: &Kit) -> Option<El> {
             .iter()
             .filter(|(p, _)| u.downloads.iter().any(|d| d.platform == *p))
             .map(|&(p, label)| {
-                chip(k, format!("set-dl-platform-{p}"), label.to_string(), p == platform, move |s| {
-                    s.dl_set_platform(p)
-                })
+                chip(
+                    k,
+                    format!("set-dl-platform-{p}"),
+                    label.to_string(),
+                    p == platform,
+                    move |s| s.dl_set_platform(p),
+                )
             })
             .collect(),
     );
-    let mut sources = vec![chip(k, "set-dl-source-github".into(), "GitHub".into(), source == Source::Github, |s| {
-        s.dl_set_source(Source::Github)
-    })];
+    let mut sources = vec![chip(
+        k,
+        "set-dl-source-github".into(),
+        "GitHub".into(),
+        source == Source::Github,
+        |s| s.dl_set_source(Source::Github),
+    )];
     if ext {
-        sources.push(chip(k, "set-dl-source-service".into(), "This service".into(), source == Source::Service, |s| {
-            s.dl_set_source(Source::Service)
-        }));
+        sources.push(chip(
+            k,
+            "set-dl-source-service".into(),
+            "This service".into(),
+            source == Source::Service,
+            |s| s.dl_set_source(Source::Service),
+        ));
     }
     let shown: Vec<_> = u
         .downloads
@@ -1682,11 +1732,17 @@ fn downloads_block(s: &Hooked, k: &Kit) -> Option<El> {
         k,
         "Downloads",
         "A build of any platform, from GitHub (every merge to main is kept) or, with the Client builds extension on, from this service. Check the file against its SHA-256 before running it.",
-        col().w_full().gap(8.0).child(platforms).child(chips(sources)).child(list).child(actions),
+        col()
+            .w_full()
+            .gap(8.0)
+            .child(platforms)
+            .child(chips(sources))
+            .child(list)
+            .child(actions),
     ))
 }
 
-fn app_card(s: &Hooked, k: &Kit, v: &Value) -> El {
+fn appearance_card(s: &Hooked, k: &Kit) -> El {
     let theme = |t: Theme, label: &str| {
         chip(
             k,
@@ -1718,29 +1774,39 @@ fn app_card(s: &Hooked, k: &Kit, v: &Value) -> El {
             move |s: &mut Hooked| s.set_corners(c),
         )
     };
-    let nav_on = strs(&v["navTabs"]);
-    let home = v["defaultPage"].as_str().unwrap_or("deck").to_string();
-    let review_split = s.prefs.get::<bool>("diffSplit").unwrap_or(false);
-    // The web build is served by the hooked it talks to: no address, no token to set.
-    card(k, "set-app", "THIS APP")
-        .children((!cfg!(target_arch = "wasm32")).then(|| server_block(s, k)))
-        .child(build_line(k))
-        .child(line(k, "Theme", "Follows the system unless forced.", chips(vec![theme(Theme::System, "System"), theme(Theme::Light, "Light"), theme(Theme::Dark, "Dark")])))
+    card(k, "set-appearance", "THEME")
+        .child(line(
+            k,
+            "Mode",
+            "Follows the system unless forced.",
+            chips(vec![
+                theme(Theme::System, "System"),
+                theme(Theme::Light, "Light"),
+                theme(Theme::Dark, "Dark"),
+            ]),
+        ))
         .child(line(
             k,
             "Color scheme",
-            "Palette used for both light and dark. Coffee is the default; Indigo the previous one; Legacy warm cream and terracotta; Datadog a cool purple console with tight corners; Gruvbox the retro editor palette; Claude the Claude Desktop look.",
+            "The palette, in light and dark.",
             chips(ColorScheme::ALL.into_iter().map(scheme).collect()),
         ))
         .child(line(
             k,
             "Corners",
             "Square removes every rounded corner. Combines with any theme and palette.",
-            chips(vec![corners(Corners::Round, "Rounded"), corners(Corners::Sharp, "Square")]),
+            chips(vec![
+                corners(Corners::Round, "Rounded"),
+                corners(Corners::Sharp, "Square"),
+            ]),
         ))
+}
+
+fn notifications_card(s: &Hooked, k: &Kit) -> El {
+    card(k, "set-notifications", "SYSTEM NOTIFICATIONS")
         .child(line(
             k,
-            "Notifications",
+            "Waiting sessions",
             "A system notification when a session starts waiting on you, while the window is in the background.",
             toggle(k, "set-notify", s.notify, |s| {
                 s.notify = !s.notify;
@@ -1762,6 +1828,12 @@ fn app_card(s: &Hooked, k: &Kit, v: &Value) -> El {
                 }
             }),
         ))
+}
+
+fn diagnostics_card(s: &Hooked, k: &Kit) -> El {
+    let _ = s;
+    card(k, "set-diagnostics", "DIAGNOSTICS")
+        .child(build_line(k))
         .child(line(
             k,
             "Performance diagnostics",
@@ -1788,11 +1860,33 @@ fn app_card(s: &Hooked, k: &Kit, v: &Value) -> El {
                 s.save_pref("prWindowLog", &on);
             }),
         ))
+}
+
+fn navigation_card(s: &Hooked, k: &Kit, v: &Value) -> El {
+    let nav_on = strs(&v["navTabs"]);
+    let home = v["defaultPage"].as_str().unwrap_or("deck").to_string();
+    card(k, "set-navigation", "TOP BAR")
         .child(block(
             k,
-            "Navigation",
-            &crate::fmt::keys("Which pages get a tab in the top bar. The others stay one search away (⌘K)."),
-            chips(NAV.iter().copied().chain(nav_keys(s)).map(|(key, label)| chip(k, format!("nav-{key}"), label.into(), nav_on.iter().any(|x| x == key), move |s| s.toggle_in_list("navTabs", key))).collect()),
+            "Tabs",
+            &crate::fmt::keys(
+                "Which pages get a tab in the top bar. The others stay one search away (⌘K).",
+            ),
+            chips(
+                NAV.iter()
+                    .copied()
+                    .chain(nav_keys(s))
+                    .map(|(key, label)| {
+                        chip(
+                            k,
+                            format!("nav-{key}"),
+                            label.into(),
+                            nav_on.iter().any(|x| x == key),
+                            move |s| s.toggle_in_list("navTabs", key),
+                        )
+                    })
+                    .collect(),
+            ),
         ))
         .child(block(
             k,
@@ -1802,13 +1896,26 @@ fn app_card(s: &Hooked, k: &Kit, v: &Value) -> El {
                 std::iter::once(("deck", "Deck"))
                     .chain(NAV.iter().copied())
                     .chain(nav_keys(s))
-                    .map(|(key, label)| chip(k, format!("home-{key}"), label.into(), home == key, move |s| s.save_setting("defaultPage", json!(key))))
+                    .map(|(key, label)| {
+                        chip(
+                            k,
+                            format!("home-{key}"),
+                            label.into(),
+                            home == key,
+                            move |s| s.save_setting("defaultPage", json!(key)),
+                        )
+                    })
                     .collect(),
             ),
         ))
+}
+
+fn review_card(s: &Hooked, k: &Kit) -> El {
+    let review_split = s.prefs.get::<bool>("diffSplit").unwrap_or(false);
+    card(k, "set-review", "REVIEW")
         .child(line(
             k,
-            "Review layout",
+            "Diff layout",
             "How the Review lens shows a diff until a layout is picked in the lens; the lens then keeps the last one picked.",
             chips(vec![
                 chip(k, "rv-unified".into(), "Unified".into(), !review_split, |s| s.set_review_default(false)),
@@ -2875,6 +2982,58 @@ fn worktrees_card(s: &Hooked, k: &Kit, v: &Value) -> El {
     c
 }
 
+/// The page of Settings shown now: its index in `PAGES`, kept in range.
+fn current(s: &Hooked) -> usize {
+    s.pages.settings_page.min(PAGES.len() - 1)
+}
+
+/// Whether a page is there at all: Access needs its feature flag, Remote control the Claude
+/// account and its extension.
+fn page_shown(s: &Hooked, key: &str) -> bool {
+    match key {
+        "rc" => s.providers.claude_account() && s.extension_on("remote-control"),
+        "access" => s
+            .pages
+            .settings
+            .as_ref()
+            .is_some_and(crate::access::access_on),
+        _ => true,
+    }
+}
+
+/// The cards of one page.
+fn page_cards(s: &Hooked, k: &Kit, v: &Value, key: &str) -> Vec<El> {
+    match key {
+        "appearance" => vec![appearance_card(s, k)],
+        "notifications" => vec![notifications_card(s, k)],
+        "navigation" => vec![navigation_card(s, k, v)],
+        "new" => vec![sessions_card(s, k, v)],
+        "providers" => vec![providers_card(s, k, v)],
+        "view" => vec![sidebar_card(k, v), review_card(s, k)],
+        "worktrees" => vec![worktrees_card(s, k, v)],
+        "tags" => vec![tags_card(s, k, v)],
+        "terminal" => vec![terminal_card(s, k)],
+        "keys" => vec![shortcuts_card(s, k)],
+        "service" => {
+            // The web build is served by the hooked it talks to: no address, no token to set.
+            let server = (!cfg!(target_arch = "wasm32"))
+                .then(|| card(k, "set-server", "THIS APP CONNECTS TO").child(server_block(s, k)));
+            server
+                .into_iter()
+                .chain([
+                    service_card(s, k, v),
+                    clients_card(s, k),
+                    maintenance_card(s, k, v),
+                ])
+                .collect()
+        }
+        "access" => vec![access_card(s, k, v)],
+        "rc" => vec![remote_card(s, k, v)],
+        "advanced" => vec![flags_card(s, k, v), diagnostics_card(s, k)],
+        _ => vec![],
+    }
+}
+
 pub fn view(s: &Hooked, k: &Kit) -> El {
     let Some(v) = s.pages.settings.as_ref() else {
         return page(k, "settings", "Settings", el(), loading(k));
@@ -2888,125 +3047,125 @@ pub fn view(s: &Hooked, k: &Kit) -> El {
         })
         .build(k)
         .key("set-web");
-    let cards = [
-        app_card(s, k, v),
-        clients_card(s, k),
-        sessions_card(s, k, v),
-        providers_card(s, k, v),
-        sidebar_card(k, v),
-        service_card(s, k, v),
-        if crate::access::access_on(v) {
-            access_card(s, k, v)
-        } else {
-            el().key("set-access")
-        },
-        worktrees_card(s, k, v),
-        tags_card(s, k, v),
-        // Remote control = `claude --remote-control` daemons, on the Claude account: hidden when
-        // nothing uses that account or its extension is off (the "set-rc" scroll anchor stays for
-        // the rail).
-        if s.providers.claude_account() && s.extension_on("remote-control") {
-            remote_card(s, k, v)
-        } else {
-            el().key("set-rc")
-        },
-        terminal_card(s, k),
-        shortcuts_card(s, k),
-        maintenance_card(s, k, v),
-        extensions_card(s, k),
-        flags_card(s, k, v),
-    ];
-    let [_, view_h] = s.pages.settings_view;
-    let tail = (view_h - s.pages.settings_last_h - 2.0 * PAD - GAP).max(0.0);
+    let (key, label, ..) = PAGES[current(s)];
     let body = col()
-        .key("set-inner")
+        .key(format!("set-page-{key}"))
         .w_full()
         .max_w(860.0)
         .self_center()
         .padding(PAD)
         .gap(GAP)
-        .children(
-            cards
-                .into_iter()
-                .enumerate()
-                .map(|(i, c)| c.on_layout_tx(move |s: &mut Hooked, r, tx| card_moved(s, i, r, tx))),
+        .child(
+            text(label.to_string())
+                .font(rune::TextStyle {
+                    size: 20.0,
+                    line_height: 26.0,
+                    ..k.ty.body_medium
+                })
+                .color(k.c.text_base),
         )
-        .child(el().key("set-tail").h(tail));
-    let viewport = scroll("set-scroll", body).on_layout_tx(|s: &mut Hooked, r, tx| {
-        let v = [r[1], r[3]];
-        if s.pages.settings_view == v {
-            tx.live_only();
-        } else {
-            s.pages.settings_view = v;
-        }
-    });
-    page(k, "settings", "Settings", more, viewport)
+        .children(page_cards(s, k, v, key));
+    page(k, "settings", "Settings", more, scroll("set-scroll", body))
 }
 
-fn card_moved(s: &mut Hooked, i: usize, r: [f32; 4], tx: &mut Tx) {
-    let p = &mut s.pages;
-    if p.settings_tops.len() != SECTIONS.len() {
-        p.settings_tops = vec![f32::MAX; SECTIONS.len()];
-    }
-    p.settings_tops[i] = r[1];
-    let resized = i + 1 == SECTIONS.len() && (p.settings_last_h - r[3]).abs() > 0.5;
-    if resized {
-        p.settings_last_h = r[3];
-    }
-    let band = p.settings_view[0] + ACTIVE_BAND;
-    let active = p
-        .settings_tops
-        .iter()
-        .rposition(|&t| t <= band)
-        .unwrap_or(0);
-    if active == p.settings_active && !resized {
-        tx.live_only();
-    } else {
-        p.settings_active = active;
-    }
+/// Whether a page matches the rail's search: its label, the words of its settings.
+fn matches(i: usize, query: &str) -> bool {
+    let q = query.trim().to_lowercase();
+    let (_, label, _, _, words) = PAGES[i];
+    q.is_empty()
+        || q.split_whitespace()
+            .all(|w| label.to_lowercase().contains(w) || words.contains(w))
 }
 
 pub fn toc(s: &Hooked, k: &Kit) -> El {
+    let search = TextInput::new(&s.pages.settings_query)
+        .placeholder("Search settings")
+        .width(Some(200.0))
+        .on_edit(|s: &mut Hooked| &mut s.pages.settings_query)
+        .on_submit(|s: &mut Hooked, _| {
+            let q = s.pages.settings_query.text.clone();
+            if let Some(i) = (0..PAGES.len()).find(|&i| page_shown(s, PAGES[i].0) && matches(i, &q))
+            {
+                s.open_settings_page(i);
+            }
+        })
+        .build(k)
+        .key("toc-search");
     let mut sb = Sidebar::new()
-        .label("Settings sections")
+        .label("Settings pages")
         .inset(8.0)
         .header_padding(10.0, 6.0)
         .row_gap(2.0)
-        .header(
-            row()
-                .key("toc-head")
-                .h(26.0)
-                .px(8.0)
-                .center_y()
-                .child(section_title(k, "ON THIS PAGE")),
-        );
-    let rc_shown = s.providers.claude_account() && s.extension_on("remote-control");
-    for (i, &(key, label, icon)) in SECTIONS.iter().enumerate() {
-        if key == "set-rc" && !rc_shown {
+        .header(col().key("toc-head").w_full().pt(4.0).child(search));
+    let query = s.pages.settings_query.text.as_str();
+    let mut last_group = "";
+    let mut found = 0;
+    for (i, &(key, label, icon, group, _)) in PAGES.iter().enumerate() {
+        if !page_shown(s, key) || !matches(i, query) {
             continue;
         }
-        if key == "set-access" && !s.pages.settings.as_ref().is_some_and(crate::access::access_on) {
-            continue;
+        found += 1;
+        if group != last_group {
+            last_group = group;
+            sb = sb.child(
+                row()
+                    .key(format!("toc-group-{group}"))
+                    .h(28.0)
+                    .px(8.0)
+                    .pt(10.0)
+                    .center_y()
+                    .child(section_title(k, group)),
+            );
+        }
+        let selected = match s.page {
+            crate::app::Page::Extensions => key == "extensions",
+            _ => current(s) == i,
+        };
+        let mut r = SidebarRow::new(label).icon(icon).selected(selected);
+        if key == "extensions" {
+            r = r.trailing(
+                text(s.ext.list.len().to_string())
+                    .font(k.ty.text_xsmall)
+                    .color(k.c.text_faint),
+            );
         }
         sb = sb.child(
-            SidebarRow::new(label)
-                .icon(icon)
-                .selected(s.pages.settings_active == i)
-                .on_select(move |s: &mut Hooked, tx: &mut Tx| {
-                    s.pages.settings_active = i;
-                    tx.scroll_key_to(key, PAD);
-                })
+            r.on_select(move |s: &mut Hooked, _: &mut Tx| s.open_settings_page(i))
                 .build(k)
                 .key(format!("toc-{key}")),
         );
     }
+    if found == 0 {
+        sb = sb.child(
+            row().key("toc-none").px(8.0).py(6.0).child(
+                text("No setting matches.".to_string())
+                    .font(k.ty.text_small)
+                    .color(k.c.text_faint),
+            ),
+        );
+    }
     col()
         .key("settings-toc")
-        .w(220.0)
+        .w(232.0)
         .h_full()
         .fill(k.c.bg_deep)
         .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_weak)
         .child(sb.build(k))
+}
+
+impl Hooked {
+    /// Shows one page of Settings. Extensions is a page of its own.
+    pub fn open_settings_page(&mut self, i: usize) {
+        if PAGES.get(i).is_some_and(|p| p.0 == "extensions") {
+            self.ext.detail = None;
+            self.go(crate::app::Page::Extensions);
+            return;
+        }
+        self.pages.settings_page = i;
+        if self.page != crate::app::Page::Settings {
+            self.go(crate::app::Page::Settings);
+        }
+    }
 }
 
 fn branches(s: &Hooked, k: &Kit) -> El {

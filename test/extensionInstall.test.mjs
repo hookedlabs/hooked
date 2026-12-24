@@ -42,6 +42,13 @@ afterAll(async () => {
 });
 
 describe('installExtension', () => {
+  it('describes an extension without installing it (dry run)', async () => {
+    const r = await ext.installExtension({ ...SRC, dryRun: true });
+    expect(r).toMatchObject({ id: 'hello', state: 'preview', updated: false, commit: git('rev-parse', 'HEAD') });
+    expect(r.preview).toMatchObject({ label: 'Hello', version: '1.0.0', page: false, tools: true, settings: 2, background: true, sessionMenu: 1 });
+    expect(fs.readdirSync(INSTALLED)).toEqual([]);
+  });
+
   it('fetches a folder of a git repo, places it with its origin and loads it', async () => {
     const commit = git('rev-parse', 'HEAD');
     expect(await ext.installExtension(SRC)).toEqual({ id: 'hello', commit, state: 'loaded', updated: false });

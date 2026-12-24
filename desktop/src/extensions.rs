@@ -51,6 +51,8 @@ pub struct ExtInfo {
     pub enabled: bool,
     pub active: bool,
     pub errors: Vec<Value>,
+    /// The tools it gives the sessions hooked drives.
+    pub tools: Vec<String>,
     /// The count it shows next to its page (`ctx.setBadge`), while it runs.
     pub badge: Option<Value>,
 }
@@ -125,9 +127,37 @@ pub struct ExtState {
     pub pending_page: Option<String>,
     /// The review filters of the active extensions, compiled once per list.
     pub review_filters: Vec<ReviewFilter>,
-    /// Settings → Extensions: the git source typed in "Install from git", and whether it is on its way.
+    /// The install dialog of the Extensions page: the git source, the preview the service
+    /// answered for it (`dryRun`), and whether an install is on its way.
     pub install: rune::TextEdit,
+    pub install_ref: rune::TextEdit,
+    pub install_path: rune::TextEdit,
+    pub install_open: bool,
     pub installing: bool,
+    pub install_error: Option<String>,
+    /// (the body it was asked for, the service's answer)
+    pub preview: Option<(Value, Value)>,
+    /// The Extensions page: its filter, its scope (all, on, off, from git) and the extension shown
+    /// in detail.
+    pub query: rune::TextEdit,
+    pub scope: usize,
+    pub detail: Option<String>,
+}
+
+/// What the Extensions page shows in a scope: 0 all, 1 on, 2 off, 3 installed from git.
+pub fn in_scope(e: &ExtInfo, scope: usize, query: &str) -> bool {
+    let q = query.trim().to_lowercase();
+    let matches = q.is_empty()
+        || [&e.id, &e.label, &e.description]
+            .iter()
+            .any(|t| t.to_lowercase().contains(&q));
+    matches
+        && match scope {
+            1 => e.enabled,
+            2 => !e.enabled,
+            3 => e.source == "installed",
+            _ => true,
+        }
 }
 
 /// The body of `POST /api/extensions/install` from what the user typed: a git URL, optionally
@@ -522,14 +552,107 @@ impl Hooked {
         }
     }
 
+    /// The body of an install from the dialog's fields. A URL with `#ref:folder` still works.
+    fn install_body(&self) -> Result<Value, String> {
+        let e = &self.ext;
+        if e.install.text.contains('#') {
+            return install_source(&e.install.text);
+        }
+        let mut body = install_source(&e.install.text)?;
+        let (r#ref, path) = (e.install_ref.text.trim(), e.install_path.text.trim());
+        if !r#ref.is_empty() {
+            body["ref"] = json!(r#ref);
+        }
+        if !path.is_empty() {
+            body["path"] = json!(path);
+        }
+        Ok(body)
+    }
+
+    pub fn open_install(&mut self) {
+        self.ext.install_open = true;
+        self.ext.install_error = None;
+    }
+
+    pub fn close_install(&mut self) {
+        self.ext.install_open = false;
+        self.ext.preview = None;
+        self.ext.install_error = None;
+    }
+
+    /// The preview that matches what is typed now, if the service answered one.
+    pub fn install_preview(&self) -> Option<&Value> {
+        let (asked, answer) = self.ext.preview.as_ref()?;
+        (self.install_body().ok().as_ref() == Some(asked)).then_some(answer)
+    }
+
+    /// The dialog's button: check the source first (a dry run), then install what was checked.
+    pub fn install_step(&mut self) {
+        if self.install_preview().is_some() {
+            self.install_extension();
+        } else {
+            self.check_install();
+        }
+    }
+
+    fn check_install(&mut self) {
+        if self.ext.installing {
+            return;
+        }
+        let asked = match self.install_body() {
+            Ok(b) => b,
+            Err(e) => {
+                self.ext.install_error = Some(e);
+                return;
+            }
+        };
+        let mut body = asked.clone();
+        body["dryRun"] = json!(true);
+        self.ext.installing = true;
+        self.ext.install_error = None;
+        self.spawn(
+            move || api::post_any("/api/extensions/install", body),
+            move |s, r, _| {
+                s.ext.installing = false;
+                match r {
+                    Ok(v) if v["result"]["state"] == "preview" => {
+                        s.ext.preview = Some((asked.clone(), v["result"].clone()))
+                    }
+                    Ok(v) => {
+                        s.ext.install_error = Some(
+                            v["error"]
+                                .as_str()
+                                .unwrap_or("The service refused the source")
+                                .to_string(),
+                        )
+                    }
+                    Err(e) => s.ext.install_error = Some(e),
+                }
+            },
+        );
+    }
+
     pub fn install_extension(&mut self) {
         if self.ext.installing {
             return;
         }
-        let body = match install_source(&self.ext.install.text) {
+        let body = match self.install_body() {
             Ok(b) => b,
             Err(e) => return self.flash(format!("✗ {e}"), true),
         };
+        self.post_install(body);
+    }
+
+    /// Updates an extension installed from git: its source again, at the newest commit of its ref.
+    pub fn update_extension(&mut self, id: &str) {
+        let Some(o) = self.ext_info(id).and_then(|e| e.origin.clone()) else {
+            return;
+        };
+        let body = json!({ "repo": o["repo"], "ref": o["ref"], "path": o["path"], "id": id });
+        self.post_install(body);
+    }
+
+    fn post_install(&mut self, body: Value) {
         self.ext.installing = true;
         self.spawn(
             move || api::post_any("/api/extensions/install", body),
@@ -539,26 +662,42 @@ impl Hooked {
                     Ok(v) if v["extensions"].is_array() => {
                         s.apply_extensions(&v);
                         let (id, commit) = (
-                            v["result"]["id"].as_str().unwrap_or("?"),
+                            v["result"]["id"].as_str().unwrap_or("?").to_string(),
                             v["result"]["commit"].as_str().unwrap_or(""),
                         );
                         let short = commit.get(..7).unwrap_or(commit);
-                        s.flash(format!("✓ Installed {id} at {short}"), false);
+                        let verb = if v["result"]["updated"] == true {
+                            "Updated"
+                        } else {
+                            "Installed"
+                        };
+                        s.flash(format!("✓ {verb} {id} at {short}"), false);
                         s.ext.install = rune::TextEdit::default();
+                        s.ext.install_ref = rune::TextEdit::default();
+                        s.ext.install_path = rune::TextEdit::default();
+                        s.close_install();
+                        s.open_extension_detail(&id);
                     }
-                    Ok(v) => s.flash(
-                        format!(
-                            "✗ {}",
-                            v["error"]
-                                .as_str()
-                                .unwrap_or("The service refused the install")
-                        ),
-                        true,
-                    ),
+                    Ok(v) => {
+                        let e = v["error"]
+                            .as_str()
+                            .unwrap_or("The service refused the install")
+                            .to_string();
+                        if s.ext.install_open {
+                            s.ext.install_error = Some(e);
+                        } else {
+                            s.flash(format!("✗ {e}"), true);
+                        }
+                    }
                     Err(e) => s.flash(format!("✗ {e}"), true),
                 }
             },
         );
+    }
+
+    pub fn open_extension_detail(&mut self, id: &str) {
+        self.ext.detail = Some(id.to_string());
+        self.load_extension_settings();
     }
 
     pub fn set_extension_enabled(&mut self, id: &str, enabled: bool) {

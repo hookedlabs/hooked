@@ -500,13 +500,26 @@ function sourceError({ repo, ref, path: sub }) {
 // stage `<id>.next` with its `.origin.json`, swap it with the live folder, reload. A version that
 // does not load is taken out again and the previous one, if any, is put back.
 // `id`: the id an update targets. → { id, commit, state, updated }
-function installExtension({ repo, ref = 'main', path: sub = '.', id: expected = null } = {}) {
+// `dryRun`: fetch and check only, and describe what would be installed (nothing is placed).
+function installExtension({ repo, ref = 'main', path: sub = '.', id: expected = null, dryRun = false } = {}) {
   const error = sourceError({ repo, ref, path: sub });
   if (error) return Promise.reject(new Error(error));
-  return serial(() => installNow({ repo, ref, path: sub, expected }));
+  return serial(() => installNow({ repo, ref, path: sub, expected, dryRun }));
 }
 
-async function installNow({ repo, ref, path: sub, expected }) {
+// What a fetched extension brings, for the install preview.
+function previewOf(dir, manifest) {
+  const has = (rel) => fs.existsSync(path.join(dir, rel));
+  let settings = 0;
+  try { settings = Object.keys(JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8'))).length; } catch (_) {}
+  return {
+    label: manifest.label || manifest.id, version: manifest.version || '', description: manifest.description || '', icon: manifest.icon || 'package',
+    page: !!manifest.page, tools: has('tools.cjs'), settings, background: has('server/index.js'),
+    sessionMenu: (manifest.contributes?.sessionMenu || []).length,
+  };
+}
+
+async function installNow({ repo, ref, path: sub, expected, dryRun = false }) {
   const clone = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'hooked-ext-install-'));
   const root = installedRoot();
   try {
@@ -524,6 +537,7 @@ async function installNow({ repo, ref, path: sub, expected }) {
     const bundled = bundledRoot();
     if (bundled && fs.existsSync(path.join(bundled, id, 'extension.json'))) throw new Error(`hooked already ships an extension "${id}"`);
     if (manifest.desktop?.rust === true) throw new Error('its desktop page is native code that needs a rebuild of the desktop app: install it with the launcher');
+    if (dryRun) return { id, commit, state: 'preview', updated: fs.existsSync(path.join(root, id)), preview: previewOf(dir, manifest) };
 
     fs.mkdirSync(root, { recursive: true });
     const live = path.join(root, id), next = live + '.next', prev = live + '.prev';

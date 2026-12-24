@@ -101,17 +101,17 @@ jobs:
     if: needs.changes.outputs.ios == 'true'
     uses: ./.github/workflows/build-ios.yml
 
-  # One comment per pull request listing the artifacts of its builds, edited in place by every run
-  # (a push, or a rerun of failed jobs: the artifacts of all attempts are listed together). Not for a
+  # One comment per pull request with the commands that put it on a machine (the service from its
+  # branch, the desktop app from its build) and the artifacts of its builds, edited in place by every
+  # run (a push, or a rerun of failed jobs: the artifacts of all attempts are listed together). Not for a
   # fork's pull request, whose token cannot write; its artifacts are on the run page. `!cancelled()`
   # and not `always()`: a run superseded by a newer push must not overwrite the newer comment.
   artifacts:
-    name: comment the artifacts
+    name: comment how to try it
     needs: [desktop, android, ios]
     if: >-
       ${{ !cancelled()
-      && github.event.pull_request.head.repo.full_name == github.repository
-      && (needs.desktop.result != 'skipped' || needs.android.result != 'skipped' || needs.ios.result != 'skipped') }}
+      && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-26.04
     permissions:
       actions: read
@@ -123,6 +123,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
           DESKTOP: ${{ needs.desktop.result }}
           ANDROID: ${{ needs.android.result }}
           IOS: ${{ needs.ios.result }}
@@ -139,26 +140,56 @@ jobs:
             'ios|iOS IPA, unsigned|ios'
           )
           declare -A RESULT=([desktop]="$DESKTOP" [android]="$ANDROID" [ios]="$IOS")
+          mac=$(jq -r '.[] | select(.name == "desktop-macos-arm64" and (.expired | not)) | .id' <<< "$arts" | head -1)
           {
             echo "$MARKER"
-            echo "### Builds of \`${HEAD_SHA:0:7}\`"
+            echo "### Try \`${HEAD_SHA:0:7}\` on your machine"
             echo
-            echo "| Build | Download | Size |"
-            echo "|---|---|---|"
-            for row in "${rows[@]}"; do
-              IFS='|' read -r name label group <<< "$row"
-              [ "${RESULT[$group]}" = skipped ] && continue
-              id=$(jq -r --arg n "$name" '.[] | select(.name == $n and (.expired | not)) | .id' <<< "$arts" | head -1)
-              if [ -n "$id" ]; then
-                size=$(jq -r --arg n "$name" '.[] | select(.name == $n) | .size_in_bytes' <<< "$arts" | head -1 | numfmt --to=si --suffix=B)
-                echo "| $label | [\`$name\`](${RUN_URL}/artifacts/${id}) | $size |"
-              else
-                echo "| $label | not built: the job failed, was cancelled or has not run (see the [run](${RUN_URL})) | |"
-              fi
-            done
+            echo "The service, from this branch (in your hooked checkout):"
             echo
-            echo "Downloads need a GitHub login and expire after 90 days. This comment is edited by every run of the builds."
-            echo "The APK is signed with a throwaway key here, so it does not install over a hooked from the pre-release: uninstall that one first."
+            echo '```bash'
+            echo "git fetch origin ${BRANCH} && git switch ${BRANCH} && git pull --ff-only origin ${BRANCH}"
+            echo "mise run deploy"
+            echo '```'
+            echo
+            if [ -n "$mac" ]; then
+              echo "The desktop app for macOS, from this run's build (needs \`gh\` signed in):"
+              echo
+              echo '```bash'
+              echo "rm -rf /tmp/hooked-pr-${PR} && gh run download ${GITHUB_RUN_ID} -R ${GITHUB_REPOSITORY} -n desktop-macos-arm64 -D /tmp/hooked-pr-${PR}"
+              echo "osascript -e 'quit app id \"dev.qjoly.hooked-rune\"'; ditto -xk /tmp/hooked-pr-${PR}/hooked-desktop-macos-arm64.zip /Applications && open /Applications/hooked.app"
+              echo '```'
+            else
+              echo "The desktop app, built from the same checkout (no build of it in this run):"
+              echo
+              echo '```bash'
+              echo "mise run desktop"
+              echo '```'
+            fi
+            echo
+            echo "Back to \`main\` afterwards: \`git switch main && git pull --ff-only && mise run deploy\` (and \`mise run desktop\` for the app)."
+            if [ "$DESKTOP" != skipped ] || [ "$ANDROID" != skipped ] || [ "$IOS" != skipped ]; then
+              echo
+              echo "### Builds"
+              echo
+              echo "| Build | Download | Size |"
+              echo "|---|---|---|"
+              for row in "${rows[@]}"; do
+                IFS='|' read -r name label group <<< "$row"
+                [ "${RESULT[$group]}" = skipped ] && continue
+                id=$(jq -r --arg n "$name" '.[] | select(.name == $n and (.expired | not)) | .id' <<< "$arts" | head -1)
+                if [ -n "$id" ]; then
+                  size=$(jq -r --arg n "$name" '.[] | select(.name == $n) | .size_in_bytes' <<< "$arts" | head -1 | numfmt --to=si --suffix=B)
+                  echo "| $label | [\`$name\`](${RUN_URL}/artifacts/${id}) | $size |"
+                else
+                  echo "| $label | not built: the job failed, was cancelled or has not run (see the [run](${RUN_URL})) | |"
+                fi
+              done
+              echo
+              echo "Downloads need a GitHub login and expire after 90 days. The APK is signed with a throwaway key here, so it does not install over a hooked from the pre-release: uninstall that one first."
+            fi
+            echo
+            echo "This comment is edited by every run."
           } > body.md
           cat body.md
           ID=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${PR}/comments" --paginate \
