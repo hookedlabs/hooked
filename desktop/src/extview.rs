@@ -4,7 +4,8 @@
 //!
 //! Vocabulary v1 (versioned by the extension contract's `api`): `column`, `row`, `section`,
 //! `text`, `badge`, `empty`, `list`, `board`, `form` (fields `text`, `textarea`, `number`,
-//! `bool`, `select`, with an optional server-side `preview`) and `button`. The tree stays a
+//! `bool`, `select`, with an optional server-side `preview`) and `button`. A `list` with `select`
+//! gets a checkbox per item and a bar of actions for the picked ones. The tree stays a
 //! `Value`: every key is optional, and an unknown node or field renders as a notice instead of
 //! failing the page.
 
@@ -12,7 +13,8 @@ use std::collections::HashMap;
 
 use rune::{Color, Cursor, El, ScrollSpec, TextEdit, Tx, col, el, row, text};
 use rune_kit::{
-    Button, ButtonVariant, ControlSize, Kit, SegmentedControl, Switch, TextArea, TextInput,
+    Button, ButtonVariant, Checkbox, ControlSize, Kit, SegmentedControl, Switch, TextArea,
+    TextInput,
 };
 use serde_json::{Map, Value, json};
 
@@ -109,13 +111,46 @@ pub fn parse_view(v: Value) -> Result<Value, String> {
     }
 }
 
-/// What a `post` sends: the action's body, plus the form's values when it submits one.
+/// What a `post` sends: the action's body, plus the form's values when it submits one, or the
+/// keys of the items picked in a selectable list.
 pub fn post_body(body: &Value, form: Option<Value>) -> Value {
+    post_body_with(body, form, None)
+}
+
+fn post_body_with(body: &Value, form: Option<Value>, selected: Option<&[String]>) -> Value {
     let mut out = body.as_object().cloned().unwrap_or_default();
     if let Some(f) = form {
         out.insert("form".into(), f);
     }
+    if let Some(keys) = selected {
+        out.insert("selected".into(), json!(keys));
+    }
     Value::Object(out)
+}
+
+/// The selectable lists of a tree (`list` with `select.id`), in order.
+fn selectable<'a>(n: &'a Value, out: &mut Vec<&'a Value>) {
+    match st(n, "type") {
+        "column" | "row" => all(n, "children").iter().for_each(|c| selectable(c, out)),
+        "list" if n["select"]["id"].is_string() => out.push(n),
+        _ => {}
+    }
+}
+
+fn find_list<'a>(tree: &'a Value, id: &str) -> Option<&'a Value> {
+    let mut found = Vec::new();
+    selectable(tree, &mut found);
+    found.into_iter().find(|l| st(&l["select"], "id") == id)
+}
+
+/// The keys of a list's items that can be picked (all but `selectable: false`).
+fn pickable_keys(list: &Value) -> Vec<String> {
+    all(list, "items")
+        .iter()
+        .filter(|it| it["selectable"] != false)
+        .map(|it| st(it, "key").to_string())
+        .filter(|k| !k.is_empty())
+        .collect()
 }
 
 /// The forms of a tree, in order: fields live nowhere else.
@@ -202,6 +237,8 @@ pub struct ExtView {
     pub previews: HashMap<String, Preview>,
     /// The message, the action and the form it submits, once confirmed.
     pub confirm: Option<(String, Action, Option<String>)>,
+    /// The picked items of each selectable list, by list id, in the order they were picked.
+    pub selected: HashMap<String, Vec<String>>,
 }
 
 impl ExtView {
@@ -212,7 +249,51 @@ impl ExtView {
                 .entry(st(f, "key").to_string())
                 .or_insert_with(|| FieldValue::from(f));
         }
+        // An item that left the list (merged, resolved) leaves the selection too.
+        let mut lists = Vec::new();
+        selectable(&tree, &mut lists);
+        let present: HashMap<&str, Vec<String>> = lists
+            .iter()
+            .map(|l| (st(&l["select"], "id"), pickable_keys(l)))
+            .collect();
+        self.selected.retain(|id, keys| {
+            let Some(there) = present.get(id.as_str()) else {
+                return false;
+            };
+            keys.retain(|k| there.contains(k));
+            !keys.is_empty()
+        });
         self.tree = Some(tree);
+    }
+
+    pub fn picked(&self, list: &str) -> &[String] {
+        self.selected.get(list).map_or(&[], Vec::as_slice)
+    }
+
+    pub fn toggle_pick(&mut self, list: &str, key: &str) {
+        let keys = self.selected.entry(list.to_string()).or_default();
+        match keys.iter().position(|k| k == key) {
+            Some(i) => {
+                keys.remove(i);
+            }
+            None => keys.push(key.to_string()),
+        }
+        if keys.is_empty() {
+            self.selected.remove(list);
+        }
+    }
+
+    /// Picks every pickable item of the list, or none when they all are.
+    pub fn toggle_all(&mut self, list: &str) {
+        let Some(l) = self.tree.as_ref().and_then(|t| find_list(t, list)) else {
+            return;
+        };
+        let keys = pickable_keys(l);
+        if self.picked(list).len() == keys.len() {
+            self.selected.remove(list);
+        } else {
+            self.selected.insert(list.to_string(), keys);
+        }
     }
 
     fn loaded(&mut self, r: Result<Value, String>) {
@@ -237,13 +318,12 @@ impl ExtView {
         Value::Object(out)
     }
 
-    fn post_payload(&self, body: &Value, form: Option<&str>) -> Value {
-        post_body(
-            body,
-            self.tree
-                .as_ref()
-                .and_then(|t| Some(self.form_values(find_form(t, form?)?))),
-        )
+    /// `scope`: the form a button submits, or the selectable list whose bar it sits in.
+    fn post_payload(&self, body: &Value, scope: Option<&str>) -> Value {
+        let tree = self.tree.as_ref();
+        let form = tree.and_then(|t| Some(self.form_values(find_form(t, scope?)?)));
+        let list = scope.filter(|id| tree.and_then(|t| find_list(t, id)).is_some());
+        post_body_with(body, form, list.map(|id| self.picked(id)))
     }
 
     fn text_of(&self, key: &str) -> String {
@@ -357,6 +437,7 @@ impl Hooked {
                     None => (post_body(&body, None), String::new()),
                 };
                 let (id, url) = (id.to_string(), format!("/api/{id}/{rest}"));
+                let scope = form.clone();
                 self.spawn(
                     move || api::post_any(&url, payload),
                     move |s, r, _| {
@@ -377,6 +458,11 @@ impl Hooked {
                             return;
                         };
                         v.field_errors = out.errors.clone();
+                        if out.error.is_none()
+                            && let Some(list) = &scope
+                        {
+                            v.selected.remove(list);
+                        }
                         match out.view {
                             Some(path) if out.errors.is_empty() => s.ext_open(&id, &path),
                             _ => s.ext_load(&id),
@@ -482,7 +568,11 @@ pub fn page(s: &Hooked, k: &Kit, id: &'static str) -> El {
         .padding(24.0)
         .gap(12.0);
     let body = match s.ext.views.get(id) {
-        _ if info.is_some_and(|e| e.view_route().is_none()) => body.child(small(k, format!("{label} has no page in this app yet."), k.c.text_muted)),
+        _ if info.is_some_and(|e| e.view_route().is_none()) => body.child(small(
+            k,
+            format!("{label} has no page in this app yet."),
+            k.c.text_muted,
+        )),
         Some(v) if v.tree.is_some() => {
             let cx = Ctx { k, id, view: v };
             let confirm = v
@@ -592,11 +682,7 @@ fn node(cx: &Ctx, n: &Value, key: String) -> El {
             .key(key),
         "badge" => badge(k, n),
         "empty" => small(k, st(n, "text"), k.c.text_muted).key(key),
-        "list" => all(n, "items")
-            .iter()
-            .fold(col().key(key.clone()).w_full().gap(10.0), |c, it| {
-                c.child(item(cx, it, format!("{key}.{}", st(it, "key"))))
-            }),
+        "list" => list(cx, n, key),
         "board" => board(cx, n, key),
         "form" => form(cx, n, key),
         "button" => button(cx, n, None, key),
@@ -626,12 +712,97 @@ fn badge(k: &Kit, b: &Value) -> El {
         )
 }
 
-fn item(cx: &Ctx, it: &Value, key: String) -> El {
+fn list(cx: &Ctx, n: &Value, key: String) -> El {
+    let select = n["select"]["id"]
+        .as_str()
+        .filter(|_| n["select"].is_object());
+    let items = all(n, "items")
+        .iter()
+        .fold(col().w_full().gap(10.0), |c, it| {
+            let pick = select.filter(|_| it["selectable"] != false);
+            c.child(item(cx, it, pick, format!("{key}.{}", st(it, "key"))))
+        });
+    let Some(list_id) = select else {
+        return items.key(key);
+    };
+    col()
+        .key(key.clone())
+        .w_full()
+        .gap(10.0)
+        .child(selection_bar(cx, n, list_id, &key))
+        .child(items)
+}
+
+/// Above a selectable list: pick all, how many are picked, and the actions on them. An action
+/// with `min` stays off until that many items are picked (1 by default).
+fn selection_bar(cx: &Ctx, n: &Value, list_id: &str, key: &str) -> El {
+    let (k, id) = (cx.k, cx.id);
+    let picked = cx.view.picked(list_id).len();
+    let total = pickable_keys(n).len();
+    let owned = list_id.to_string();
+    let every = Checkbox::new(total > 0 && picked == total)
+        .label("Select all")
+        .hide_label()
+        .indeterminate(picked > 0 && picked < total)
+        .on_toggle(move |s: &mut Hooked| {
+            if let Some(v) = s.ext.views.get_mut(id) {
+                v.toggle_all(&owned);
+            }
+        })
+        .build(k)
+        .key(format!("{key}.all"));
+    let label = match picked {
+        0 => st(&n["select"], "hint").to_string(),
+        n => format!("{n} selected"),
+    };
+    let label = if label.is_empty() {
+        "Select items to act on them".to_string()
+    } else {
+        label
+    };
+    let acts = all(&n["select"], "actions")
+        .iter()
+        .enumerate()
+        .map(|(i, b)| {
+            let min = b["min"].as_u64().unwrap_or(1) as usize;
+            let el = button(cx, b, Some(list_id), format!("{key}.sa{i}"));
+            if picked >= min {
+                el
+            } else {
+                el.opacity(0.4).disabled(true)
+            }
+        });
+    row()
+        .key(format!("{key}.bar"))
+        .w_full()
+        .gap(8.0)
+        .center_y()
+        .px(14.0)
+        .child(every)
+        .child(small(k, label, k.c.text_muted).grow(1.0).shrink())
+        .children(acts)
+}
+
+fn item(cx: &Ctx, it: &Value, pick: Option<&str>, key: String) -> El {
     let k = cx.k;
+    let checkbox = pick.map(|list| {
+        let (id, list, item_key) = (cx.id, list.to_string(), st(it, "key").to_string());
+        Checkbox::new(cx.view.picked(&list).contains(&item_key))
+            .label(format!("Select {}", st(it, "title")))
+            .hide_label()
+            .on_toggle(move |s: &mut Hooked| {
+                if let Some(v) = s.ext.views.get_mut(id) {
+                    v.toggle_pick(&list, &item_key);
+                }
+            })
+            .build(k)
+            .key(format!("{key}.pick"))
+    });
     let head = row()
         .w_full()
         .gap(8.0)
         .center_y()
+        .children(checkbox)
         .child(
             text(st(it, "title").to_string())
                 .font(k.ty.ui_medium)
@@ -942,6 +1113,62 @@ fn field(cx: &Ctx, f: &Value, key: String) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn picker() -> Value {
+        json!({ "type": "column", "children": [{
+            "type": "list",
+            "select": { "id": "inc", "actions": [{ "type": "button", "label": "Merge", "min": 2,
+                "action": { "post": "view", "body": { "op": "merge" } } }] },
+            "items": [
+                { "key": "a", "title": "A" },
+                { "key": "b", "title": "B" },
+                { "key": "c", "title": "C", "selectable": false }
+            ]
+        }]})
+    }
+
+    #[test]
+    fn a_selectable_list_posts_the_picked_keys_in_order() {
+        let mut v = ExtView::default();
+        v.adopt(picker());
+        v.toggle_pick("inc", "b");
+        v.toggle_pick("inc", "a");
+        assert_eq!(
+            v.post_payload(&json!({ "op": "merge" }), Some("inc")),
+            json!({ "op": "merge", "selected": ["b", "a"] })
+        );
+        // A button outside the list's bar sends no selection.
+        assert_eq!(
+            v.post_payload(&json!({ "op": "x" }), None),
+            json!({ "op": "x" })
+        );
+        v.toggle_pick("inc", "b");
+        assert_eq!(v.picked("inc"), ["a"]);
+    }
+
+    #[test]
+    fn select_all_skips_items_that_cannot_be_picked_and_toggles_back() {
+        let mut v = ExtView::default();
+        v.adopt(picker());
+        v.toggle_all("inc");
+        assert_eq!(v.picked("inc"), ["a", "b"]);
+        v.toggle_all("inc");
+        assert!(v.picked("inc").is_empty());
+    }
+
+    #[test]
+    fn an_item_that_leaves_the_list_leaves_the_selection() {
+        let mut v = ExtView::default();
+        v.adopt(picker());
+        v.toggle_pick("inc", "a");
+        v.toggle_pick("inc", "b");
+        let mut next = picker();
+        next["children"][0]["items"] = json!([{ "key": "b", "title": "B" }]);
+        v.adopt(next);
+        assert_eq!(v.picked("inc"), ["b"]);
+        v.adopt(json!({ "type": "column", "children": [] }));
+        assert!(v.selected.is_empty());
+    }
 
     fn fixture(name: &str) -> Value {
         let path = format!(

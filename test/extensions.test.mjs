@@ -376,11 +376,11 @@ describe('facades (EXTENSION_API 1)', () => {
       'err400', 'extensionActive', 'fail', 'findGitConfig', 'findSessionAny', 'ghGraphql', 'ghRest',
       'ghViewMany', 'gitRoot', 'headChecks', 'home', 'hookedDir', 'hookedSettings', 'id', 'interruptSession',
       'isInsidePath', 'isValidModelArg', 'json', 'killSession', 'launchSession', 'liveSessionCwds',
-      'liveSessionIds', 'log', 'loginEnv', 'modelJson', 'objFromBraces', 'ok', 'oneShot', 'openWindow', 'parseItemUrl',
+      'liveSessionIds', 'log', 'loginEnv', 'modelJson', 'notify', 'objFromBraces', 'ok', 'oneShot', 'openWindow', 'parseItemUrl',
       'piAgentDir', 'projectsDir', 'readJson', 'readSessionMeta', 'readTags', 'readWorktreeRegistry',
       'removeWorktree', 'renameGroup', 'reservedTags', 'resolveClaudeBin', 'resultEnvelope', 'runClaude',
       'runPiHeadless', 'scanAllSessions', 'service', 'sessionCapabilities', 'sessionIdForLaunchKey', 'sessionTranscriptPath',
-      'setSessionMeta', 'setTags', 'settings', 'sideFork', 'skillRoots', 'sweepStaleTmpPacks', 'toPromise', 'worktreeOf',
+      'setBadge', 'setSessionMeta', 'setTags', 'settings', 'sideFork', 'skillRoots', 'sweepStaleTmpPacks', 'toPromise', 'worktreeOf',
       'writeHookedSettings',
       // multiple machines (the hub and node extensions)
       'DROP_REQUEST_HEADERS', 'DROP_RESPONSE_HEADERS', 'MACHINE_PRIVATE_PATH', 'authMode', 'createAttemptLimiter', 'createCodeStore', 'forwardRequestHeaders',

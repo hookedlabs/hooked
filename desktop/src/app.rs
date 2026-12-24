@@ -3902,6 +3902,13 @@ fn on_stream_event(
         h.update(|s, _| s.load_extensions());
         return true;
     }
+    if payload.starts_with("{\"extensionNotify\"")
+        && let Ok(mut v) = serde_json::from_str::<serde_json::Value>(payload)
+    {
+        let n = v["extensionNotify"].take();
+        h.update(move |s, _| s.extension_notification(&n));
+        return true;
+    }
     if payload.starts_with("{\"prApproval\"")
         && let Ok(v) = serde_json::from_str::<serde_json::Value>(payload)
     {
