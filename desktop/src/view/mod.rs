@@ -5,7 +5,6 @@ mod extensions;
 mod fleet;
 mod ghdetail;
 pub(crate) mod ghrun;
-mod incidents;
 mod lenses;
 pub mod new_session;
 mod organize;
@@ -118,7 +117,6 @@ pub fn view(s: &Hooked, cx: &mut Cx<Hooked>) -> El {
         Page::Ext(id) => crate::extview::page(s, &k, id),
         Page::Flows => pages::flows(s, &k),
         Page::GitHub => pages::github(s, &k, &mut layer),
-        Page::Incidents => incidents::view(s, &k),
         Page::Skills => pages::skills(s, &k),
         Page::Settings => settings::view(s, &k),
         Page::Prompts => pages::prompts(s, &k),
@@ -199,7 +197,6 @@ pub fn view(s: &Hooked, cx: &mut Cx<Hooked>) -> El {
     if s.picker.is_some() {
         layer.push(organize::view(s, &k));
     }
-    layer.extend(incidents::modal(s, &k));
     layer.extend(extensions::modal(s, &k));
     rune_kit::root(crate::knobs::side(base, s, k.dark), layer)
         .on_window_focus(|s: &mut Hooked, gained: bool, _| s.window_focus(gained))
@@ -593,12 +590,10 @@ fn topbar(s: &Hooked, k: &Kit, inset: f32, layer: &mut Vec<El>) -> El {
             &reason
         },
     );
-    // Pages picked in Settings → navigation are tabs; the others (and Incidents, once the
-    // incident.io app is there) sit in a "More" menu, as on the web. The open page always shows
-    // as a tab, so you can see where you are.
+    // Pages picked in Settings → navigation are tabs; the others sit in a "More" menu, as on the
+    // web. The open page always shows as a tab, so you can see where you are.
     let (shown, hidden): (Vec<_>, Vec<_>) = nav_pages(s)
         .into_iter()
-        .filter(|t| t.4 != Page::Incidents || s.incidents_on() || s.page == Page::Incidents)
         // An extension switched off in Settings → Extensions takes its page away.
         .filter(|t| s.page_on(t.4))
         // Memory = ~/.claude (Claude only): no tab, not even in More, without the claude provider.
@@ -606,7 +601,7 @@ fn topbar(s: &Hooked, k: &Kit, inset: f32, layer: &mut Vec<El>) -> El {
         .partition(|t| s.nav_tab(t.0) || s.page == t.4);
     let more = (!hidden.is_empty()).then(|| {
         let open = s.popup == Some(Popup::Nav);
-        // Open incidents still show when their tab is tucked away.
+        // A page's badge still shows when its tab is tucked away.
         let pending = hidden
             .iter()
             .filter_map(|t| s.page_badge(t.4))

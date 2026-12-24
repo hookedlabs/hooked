@@ -65,7 +65,6 @@ pub enum Page {
     Ext(&'static str),
     Flows,
     GitHub,
-    Incidents,
     Skills,
     Prompts,
     Settings,
@@ -379,7 +378,6 @@ pub struct Hooked {
     pub lens_data: crate::lenses::LensData,
     pub pages: crate::pages::PageData,
     pub ext: crate::extensions::ExtState,
-    pub inc: crate::incidents::Incidents,
     pub ghw: crate::ghwatch::GhWatch,
     pub announced: Option<HashSet<String>>,
     pub tray_dirty: bool,
@@ -525,8 +523,6 @@ impl Hooked {
             corners,
         } = crate::theme::Look::load(&prefs);
         let notify = prefs.get("notify").unwrap_or(true);
-        let incidents_hidden = prefs.get("incidentsHidden").unwrap_or(false);
-        let incident_teams: Vec<String> = prefs.get("incidentsTeams").unwrap_or_default();
         let gh_watched: Vec<String> = prefs.get("ghWatched").unwrap_or_default();
         crate::perf::set_enabled(
             crate::perf::env_override().unwrap_or(prefs.get("perfDiagnostics").unwrap_or(false)),
@@ -732,10 +728,6 @@ impl Hooked {
                 ..Default::default()
             },
             ext: crate::extensions::ExtState::default(),
-            inc: crate::incidents::Incidents::new(
-                incidents_hidden,
-                incident_teams.into_iter().collect(),
-            ),
             ghw: crate::ghwatch::GhWatch::new(gh_watched),
             announced: None,
             tray_dirty: true,
@@ -3276,12 +3268,11 @@ impl Hooked {
     }
 
     /// Whether the palette and the shortcuts offer `page`: on, Memory only while something uses
-    /// the Claude account (it is ~/.claude), Incidents only once incident.io is there.
+    /// the Claude account (it is ~/.claude).
     pub fn nav_page_on(&self, page: Page) -> bool {
         self.page_on(page)
             && match page {
                 Page::Memory => self.providers.claude_account(),
-                Page::Incidents => self.incidents_on(),
                 _ => true,
             }
     }
@@ -3562,6 +3553,39 @@ pub fn open_link(s: &mut Hooked, url: &str, tx: &mut Tx) {
             }
         }
     }
+}
+
+/// Hands a link to the system's handler; false when nothing took it.
+pub fn system_open(url: &str) -> bool {
+    #[cfg(target_os = "macos")]
+    let opened = std::process::Command::new("/usr/bin/open")
+        .arg(url)
+        .status()
+        .is_ok_and(|s| s.success());
+    #[cfg(windows)]
+    let opened = {
+        use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+        let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        let (verb, target) = (wide("open"), wide(url));
+        let result = unsafe {
+            ShellExecuteW(
+                std::ptr::null_mut(),
+                verb.as_ptr(),
+                target.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        // At most 32 is an error code, such as no app registered for the scheme.
+        result as usize > 32
+    };
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let opened = {
+        let _ = url;
+        false
+    };
+    opened
 }
 
 const ANNOUNCE_WINDOW_MS: i64 = 10 * 60_000;

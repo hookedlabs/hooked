@@ -38,7 +38,7 @@ static PAGES: [(&str, &str, &Icon, &str, &str); 15] = [
         "Notifications",
         &icons::BELL,
         "GENERAL",
-        "notify system incident",
+        "notify system",
     ),
     (
         "navigation",
@@ -183,23 +183,6 @@ fn card(k: &Kit, key: &str, title: &str) -> El {
         .fill(k.c.layer_01)
         .border(1.0, k.c.border_weak)
         .child(row().pb(6.0).child(section_title(k, title)))
-}
-
-/// What the Incidents page is doing, or why there is none.
-fn incidents_hint(s: &Hooked) -> String {
-    use crate::incidents::Avail;
-    let what =
-        "The Incidents page: preview, pin and merge incidents through the incident.io desktop app.";
-    match &s.inc.avail {
-        Avail::Off => "The incident.io desktop app is not installed on this machine, so there is no Incidents page.".into(),
-        Avail::Checking => format!("{what} Checking the connection…"),
-        Avail::Failed(e) => format!("{what} Not available right now ({e}); checked again every five minutes."),
-        Avail::Ready => {
-            let who = s.inc.org.me_name.as_deref().map(|n| format!(" as {n}")).unwrap_or_default();
-            let rights = if s.inc.writable { "" } else { ", read-only" };
-            format!("{what} Connected{who}{rights}.")
-        }
-    }
 }
 
 fn line(k: &Kit, title: &str, hint: &str, control: El) -> El {
@@ -1812,20 +1795,6 @@ fn notifications_card(s: &Hooked, k: &Kit) -> El {
                 s.notify = !s.notify;
                 let n = s.notify;
                 s.save_pref("notify", &n);
-            }),
-        ))
-        .child(line(
-            k,
-            "incident.io",
-            &incidents_hint(s),
-            toggle(k, "set-incidents", !s.inc.hidden, |s| {
-                s.inc.hidden = !s.inc.hidden;
-                let hidden = s.inc.hidden;
-                s.save_pref("incidentsHidden", &hidden);
-                s.inc.checked_at = 0;
-                if hidden && s.page == crate::app::Page::Incidents {
-                    s.go_deck();
-                }
             }),
         ))
 }

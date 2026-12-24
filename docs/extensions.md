@@ -28,7 +28,6 @@ one needs no rebuild and no restart, so no driven session is cut.
 | Auto-pull | `extensions/auto-pull` | full contract | Fast-forwards the main checkouts every 10 min: loop, settings section |
 | Worktree cleanup | `extensions/worktree-cleanup` | full contract | Removes hooked's worktrees once archived or idle: loop, settings section |
 | GitHub | `extensions/github` | full contract | The GitHub page (notifications, your PRs, reviews), PR watches that wake a session, PR review tags (off by default) |
-| incident.io | `extensions/incidents` | full contract | Incidents from the incident.io desktop app: lists, detail, "Investigate in a session" (off by default) |
 | Flows | `extensions/flows` | full contract | Pipelines of driven sessions, walked like a CI pipeline (off by default) |
 | Side quests | `extensions/side-quests` | full contract | `suggest_session`: an off-task finding offered as a session to start, above the composer (off by default) |
 | Learning | `extensions/learning` | full contract | Driven sessions review themselves into a skill library of hooked's own (off by default) |
@@ -94,7 +93,7 @@ Folders starting with `.` or ending in `.next` / `.prev` are ignored (the stagin
 - **`page.key`** must not be a core page (`src/lib/nav.js`, plus `settings`, `session`, `new`,
   `api`…) nor the page of an extension already loaded. Tool names follow the same rule: a
   tool named like a core tool or another extension's gets the extension rejected. `order` places the tab among the core pages (Sessions 10) and the other extensions (Stats 20, Digest 30,
-  Memory 40, GitHub 50, incident.io 55, Skills 70, Cron 80, Flows 90, Prompts 100), `tint` colours
+  Memory 40, GitHub 50, Skills 70, Cron 80, Flows 90, Prompts 100), `tint` colours
   it when active. `defaultNav: true` puts the tab in the navigation of a fresh install (`navTabs`
   unset; Stats, Digest, Memory and GitHub), so the core's defaults name no extension page.
 - **`stop()` undoes `start()`.** The registry drops routes and listeners itself; timers, watchers and
@@ -296,7 +295,7 @@ Not every feature can be switched off, and some cannot move yet. The reasons:
 
 ## No legacy extension any more
 
-GitHub, incident.io and Flows used to be "legacy" (compiled into the build, `#server/*` imports,
+GitHub and Flows used to be "legacy" (compiled into the build, `#server/*` imports,
 route shims). They follow the contract now, and the registry rejects a manifest that still says
 `legacy`. Nothing of an extension is compiled into hooked's build. Their native desktop pages stay
 native code of the app, mapped to their extension (`NATIVE_PAGES`), like Stats'.

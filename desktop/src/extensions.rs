@@ -19,10 +19,9 @@ const LIST_REFRESH_MS: i64 = 30_000;
 
 /// Extensions whose desktop page is native code of this app, by extension id. Any other
 /// extension page is `Page::Ext`.
-const NATIVE_PAGES: [(&str, Page); 8] = [
+const NATIVE_PAGES: [(&str, Page); 7] = [
     ("flows", Page::Flows),
     ("github", Page::GitHub),
-    ("incidents", Page::Incidents),
     ("stats", Page::Stats),
     ("digest", Page::Digest),
     ("memory", Page::Memory),
@@ -407,10 +406,9 @@ impl Hooked {
         self.ext.list.iter().find(|e| e.id == id)
     }
 
-    /// The count next to a page in the navigation: open incidents, or an extension's badge.
+    /// The count next to a page in the navigation: an extension's badge.
     pub fn page_badge(&self, page: Page) -> Option<usize> {
         match page {
-            Page::Incidents => Some(self.inc.mine_open()).filter(|n| *n > 0),
             Page::Ext(id) => self.ext_info(id).and_then(ExtInfo::badge_count),
             _ => None,
         }

@@ -384,7 +384,6 @@ impl Hooked {
             }
             Page::Memory => pd.memory = api::get("/api/memory").ok(),
             Page::GitHub => pd.github = api::get("/api/github").ok(),
-            Page::Incidents => self.preload_incidents(),
             Page::Skills => {
                 pd.skills = api::get("/api/skills")
                     .ok()
@@ -589,7 +588,6 @@ impl Hooked {
                 );
                 true
             }
-            Page::Incidents => self.ensure_incidents(),
             _ => false,
         }
     }
@@ -850,7 +848,6 @@ impl Hooked {
                 self.pages.github = None;
                 self.pages.gh_menu = None;
             }
-            Page::Incidents => self.inc.lists[self.inc.scope].loaded_at = None,
             Page::Skills => self.pages.skills = None,
             Page::Settings => self.pages.settings_stale = true,
             Page::Extensions => {

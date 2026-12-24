@@ -2730,7 +2730,7 @@ impl Hooked {
             return;
         };
         self.spawn(
-            move || crate::incidents::system_open(&url),
+            move || crate::app::system_open(&url),
             |s, opened, _| {
                 if !opened {
                     s.flash("✗ Could not open the editor", true);

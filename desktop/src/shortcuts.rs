@@ -6,7 +6,7 @@ use rune_kit::ShortcutRecorderState;
 use crate::app::{Hooked, Page};
 
 /// The web's `SHORTCUT_DEFS`: id, label, default chord.
-pub const ACTIONS: [(&str, &str, &str); 20] = [
+pub const ACTIONS: [(&str, &str, &str); 19] = [
     ("command-palette", "Omnibar", "mod+p"),
     ("commands-only", "Omnibar (commands only)", "mod+shift+p"),
     ("new-session", "New session", "mod+n"),
@@ -22,7 +22,6 @@ pub const ACTIONS: [(&str, &str, &str); 20] = [
     ("go-digest", "Go to Digest", "alt+5"),
     ("go-memory", "Go to Memory", "alt+6"),
     ("go-github", "Go to GitHub", "alt+7"),
-    ("go-incidents", "Go to Incidents", "alt+8"),
     ("toggle-sidebar", "Toggle session sidebar", "mod+b"),
     ("open-terminal", "Toggle terminal panel", "mod+j"),
     ("new-terminal", "New terminal", "mod+shift+j"),
@@ -44,7 +43,6 @@ pub fn action_page(id: &str) -> Option<Page> {
         "go-digest" => Some(Page::Digest),
         "go-memory" => Some(Page::Memory),
         "go-github" => Some(Page::GitHub),
-        "go-incidents" => Some(Page::Incidents),
         _ => None,
     }
 }
