@@ -1,4 +1,53 @@
-# 🪝 hooked
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark.jpg">
+    <img alt="hooked: a local cockpit for your Claude Code sessions" src="docs/images/banner-light.jpg" width="100%">
+  </picture>
+</p>
+
+<p align="center">
+  <b>See which session needs you, answer it, review what it changed, and launch the next one.</b><br>
+  Runs on your machine. Works in the browser, on the desktop and on your phone.
+</p>
+
+<p align="center">
+  <a href="https://github.com/hookedlabs/hooked/releases/tag/edge"><img alt="Pre-release" src="https://img.shields.io/badge/pre--release-edge-E4CDB1?labelColor=261B18"></a>
+  <a href="https://github.com/hookedlabs/hooked/pkgs/container/hooked"><img alt="Container image" src="https://img.shields.io/badge/docker-ghcr.io%2Fhookedlabs%2Fhooked-E4CDB1?logo=docker&logoColor=white&labelColor=261B18"></a>
+  <a href="#pre-releases"><img alt="Platforms" src="https://img.shields.io/badge/apps-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux%20%C2%B7%20Android%20%C2%B7%20iOS-E4CDB1?labelColor=261B18"></a>
+  <a href="docs/providers.md"><img alt="Agents" src="https://img.shields.io/badge/agents-Claude%20Code%20%C2%B7%20pi%20%C2%B7%20Vibe-E4CDB1?labelColor=261B18"></a>
+</p>
+
+<p align="center">
+  <a href="#installation"><b>Quick start</b></a> ·
+  <a href="#features">Features</a> ·
+  <a href="#pre-releases">Apps</a> ·
+  <a href="#configuration">Configuration</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="docs/extensions.md">Extensions</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/hookedlabs/hooked/releases/download/trailer/hooked-trailer.mp4"><img alt="Watch the trailer (46 s)" src="docs/images/trailer-poster.jpg" width="100%"></a>
+</p>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/deck-dark.jpg">
+  <img alt="The Deck: every session that needs a decision, and the whole fleet at a glance" src="docs/images/deck-light.jpg">
+</picture>
+
+| | |
+|---|---|
+| ![Review: the session's changes file by file](docs/images/review-dark.jpg) | ![A session: the conversation and the files it changed](docs/images/session-dark.jpg) |
+| **Review**: read what a session changed like a pull request, comment, send the review to Claude. | **Converse**: reply, approve a permission, switch the mode or the model, from any device. |
+| ![New session: pick the project, the model and the mode](docs/images/new-dark.jpg) | ![The omnibar: search sessions, commands and every transcript](docs/images/omnibar-dark.jpg) |
+| **Launch**: start, resume or fork a session, in a fresh worktree if you want. | **Omnibar**: sessions, commands and the full text of every transcript, one shortcut away. |
+
+## Why hooked
+
+- **Local.** Nothing leaves your machine.
+- **Drives real sessions.** Launch, answer, approve and interrupt sessions from the browser.
+- **Real time.** State is pushed over SSE as soon as a hook fires.
+- **Sees every session**, including the ones you opened in a terminal (read-only).
 
 > [!NOTE]
 > hooked is an initiative of its five maintainers:
@@ -8,21 +57,9 @@
 > [@GitBluub](https://github.com/GitBluub) and
 > [@qjoly](https://github.com/qjoly).
 
-**A local cockpit for your Claude Code sessions.** See which session needs you, answer it, review
-what it changed, and launch the next one, all from the browser.
-
-![The Deck: every session that needs a decision, and the whole fleet at a glance](docs/screenshots/deck.jpg)
-
-- 🔒 **100% local.** Nothing leaves your machine.
-- 🕹️ **Drives real sessions.** Launch, answer, approve and interrupt sessions from the browser.
-- ⚡ **Real time.** State is pushed over SSE as soon as a hook fires.
-- 👀 **Sees every session**, including the ones you opened in a terminal (read-only).
-
----
-
 ## Features
 
-### 🃏 Deck: what needs you, right now
+### Deck: what needs you, right now
 
 The home page sorts your sessions into decisions. Permission requests, questions and plans to
 approve come first, each with its own card, so you can **answer without opening the session**.
@@ -37,9 +74,7 @@ waiting for you, working, background, paused, ended.
 - Tags, session groups, a trash with restore, and an **incognito mode** for screen sharing that
   only shows the sessions you marked.
 
-### 💬 Converse: drive the session from the browser
-
-![A session: the conversation with inline diffs, and the dock with tasks and changed files](docs/screenshots/converse.jpg)
+### Converse: drive the session from the browser
 
 - The full conversation, rebuilt from the transcript: Markdown, Mermaid diagrams, inline diffs
   for every edit, images, subagent calls and background jobs.
@@ -55,9 +90,7 @@ waiting for you, working, background, paused, ended.
   pull requests and screenshots.
 - A real terminal (PTY) in the project folder, one shortcut away (`⌘J`).
 
-### 🔍 Review: read the diff like a pull request
-
-![The Review lens: the session's changes file by file, with a review checklist](docs/screenshots/review.jpg)
+### Review: read the diff like a pull request
 
 - Three scopes: what **this session** changed, the **working tree**, or a whole **branch** against
   its base.
@@ -70,9 +103,7 @@ waiting for you, working, background, paused, ended.
 - A **MCP** lens next to it lists the project's MCP servers, their health, and lets you log in to
   the ones that need authentication.
 
-### 🚀 Launch, resume, fork
-
-![New session: describe the task, pick the model, effort, mode and project](docs/screenshots/new.jpg)
+### Launch, resume, fork
 
 - Start a session from any project with its model, effort and permission mode. Favorite projects
   are pinned at the top.
@@ -86,16 +117,17 @@ waiting for you, working, background, paused, ended.
 - The prompt cache countdown is shown on each session. Optional **auto-compact** compacts an idle
   session just before its cache expires, so coming back later doesn't re-read the whole thread.
 
-### ⌘ Omnibar
-
-![The omnibar: sessions, navigation and commands in one search box](docs/screenshots/palette.jpg)
+### Omnibar
 
 `⌘P` searches sessions, commands **and the full text of every transcript**. Type `>` for commands
 only. Every shortcut can be rebound in the settings.
 
-### 📊 Stats, Digest, Memory, GitHub
+### Stats, Digest, Memory, GitHub
 
-![Stats: estimated cost per day, by model, by project, and the most used tools](docs/screenshots/stats.jpg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/stats-dark.jpg">
+  <img alt="Stats: estimated cost per day, by model, by project, and the most used tools" src="docs/images/stats-light.jpg">
+</picture>
 
 | Page | What it shows |
 |---|---|
@@ -104,7 +136,7 @@ only. Every shortcut can be rebound in the settings.
 | **Memory** | What Claude remembers about you and your projects (its auto-memory notes), searchable and filtered by type. |
 | **GitHub** | The pull requests and issues your sessions opened or mentioned, with their review state. Sessions get tagged automatically when their PR is reviewed, and can be woken by news on their PR (opt-in). |
 
-### 🧩 Extensions
+### Extensions
 
 GitHub, incident.io, Cron and Flows are extensions: each can be switched off as a whole in
 Settings → Extensions (page, background work, settings and the tools sessions get). More can be
@@ -118,7 +150,7 @@ installed from git through the launcher, with no restart. See
 | **Cron** | Scheduled sessions: a prompt launched on a five-field cron schedule. |
 | **Flows** | Pipelines of driven sessions (pilot, build, review, test, decide), walked like a CI pipeline. |
 
-### 🤖 MCP server
+### MCP server
 
 hooked ships an MCP server (`mcp/server.cjs`), so a Claude session can drive the others:
 `list_sessions`, `get_session`, `search_sessions`, `start_session`, `reply_to_session`,
@@ -128,7 +160,7 @@ A session started this way lands in its parent's group. The extensions add their
 `watch_pull_request` / `unwatch_pull_request` (GitHub) let a session follow its PR, and hooked messages it when
 checks fail or pass, a conflict appears or someone comments; Cron and Flows add tools to manage tasks and flows.
 
-### 🎨 And also
+### And also
 
 Split view for several sessions side by side, focus mode, several themes (including a Datadog-like
 one), and `claude --remote-control` daemons managed per project.
@@ -157,7 +189,7 @@ echo 'eval "$(mise activate zsh)"' >> ~/.zshrc && exec zsh
 ```
 
 <details>
-<summary><strong>🪟 Windows</strong></summary>
+<summary><strong>Windows</strong></summary>
 
 The tested path is **WSL2** (`wsl --install -d Ubuntu`). Do everything inside WSL: install Claude
 Code and mise in Ubuntu, then follow the steps below. Claude Code must run inside WSL too, since its
