@@ -381,6 +381,17 @@ extension that follows a branch is updated on that branch).
 
 An extension releases a version as a tag `vX.Y.Z`, with the same version in its `extension.json`.
 
+The service checks for updates a minute after it starts, then every six hours: it reads the
+repository of every extension installed from git (`git ls-remote`). An extension installed from a
+version tag can move to the latest release when it is newer (a pre-release is never offered); one
+installed from a branch, to the newest commit of that branch. `GET /api/extensions` lists it as
+`update` (`{ kind: 'release' | 'branch', to, commit }`, or `{ error }` when the repository did not
+answer) and gives `updatesCheckedAt`. `POST /api/extensions/updates` with `{}` checks again now;
+with `{ apply: [ids] }` it moves those extensions to their update, one after the other (`[]`: all
+of those that have one), and answers `results`. The Extensions page shows the updates waiting
+above its list, with Check for updates and Update all, an "Update to vX.Y.Z" button on each row
+and an Updates filter; the rail's Extensions entry shows how many are waiting.
+
 The app calls `POST /api/extensions/install` with `{ repo, ref, path }` (`id` too, to update that
 extension; `dryRun: true` for the check, which answers `{ state: 'preview', preview }` and places
 nothing). The service clones the ref, checks the manifest (a valid `id`, `api: 1`, not

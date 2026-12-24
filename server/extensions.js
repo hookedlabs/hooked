@@ -60,6 +60,7 @@ const REG = (globalThis[Symbol.for('hooked.extensions')] ??= {
   queue: Promise.resolve(),
 });
 REG.loads ??= new Map(); // id@hash → times loaded in this process
+REG.versions ??= new Map(); // repo → { at, value?, error? }: what checkUpdates last read of it
 
 function bundledRoot() {
   if (process.env.HOOKED_BUNDLED_EXTENSIONS_DIR) return process.env.HOOKED_BUNDLED_EXTENSIONS_DIR;
@@ -546,6 +547,91 @@ async function listVersions(repo) {
   return { repo, defaultBranch, latest, tags, branches };
 }
 
+// ── Updates of extensions installed from git ──────────────────────────────────────────────────
+
+const UPDATES_EVERY_MS = 6 * 3600_000;
+
+// What an extension installed from `origin` can move to, from its repository's versions:
+// installed from a version tag, the latest release when it is newer; from a branch (or another
+// tag), the newest commit of that ref when it moved. → { kind, to, commit } | null
+function computeUpdate(origin, versions) {
+  if (!origin?.ref || !versions) return null;
+  const ref = origin.ref;
+  if (versionOf(ref)) {
+    const latest = versions.latest;
+    if (!latest || latest === ref || compareTags(latest, ref) >= 0) return null;
+    return { kind: 'release', to: latest, commit: versions.tags.find((t) => t.name === latest)?.commit || null };
+  }
+  const head = versions.branches.find((b) => b.name === ref) || versions.tags.find((t) => t.name === ref);
+  if (!head || !origin.commit || head.commit === origin.commit) return null;
+  return { kind: 'branch', to: ref, commit: head.commit };
+}
+
+// The extensions installed from git, loaded or not: { id, origin }.
+function gitInstalled() {
+  return [...REG.loaded.values()].filter((e) => e.source === 'installed')
+    .map((e) => ({ id: e.id, origin: readOrigin(e.dir) }))
+    .filter((x) => typeof x.origin?.repo === 'string');
+}
+
+// Reads the versions of every repository an extension was installed from, unless read less than
+// six hours ago (`force`: read them all now). The listing then shows each extension's `update`.
+async function checkUpdates({ force = false } = {}) {
+  const repos = [...new Set(gitInstalled().map((x) => x.origin.repo))];
+  await Promise.all(repos.map(async (repo) => {
+    const cur = REG.versions.get(repo);
+    if (!force && cur && Date.now() - cur.at < UPDATES_EVERY_MS) return;
+    try {
+      REG.versions.set(repo, { at: Date.now(), value: await listVersions(repo) });
+    } catch (e) {
+      REG.versions.set(repo, { at: Date.now(), value: cur?.value || null, error: e.message || String(e) });
+    }
+  }));
+  REG.updatesCheckedAt = repos.length ? new Date().toISOString() : REG.updatesCheckedAt || null;
+  notify();
+  return listExtensions();
+}
+
+// What an installed extension can move to now, with the error of its last check if any.
+function updateOf(entry) {
+  if (entry.source !== 'installed') return null;
+  const origin = readOrigin(entry.dir);
+  const cached = origin?.repo ? REG.versions.get(origin.repo) : null;
+  if (!cached) return null;
+  const update = computeUpdate(origin, cached.value);
+  if (update) return update;
+  return cached.error ? { error: cached.error } : null;
+}
+
+// Moves the given extensions (all those with an update when `ids` is empty) to their update, one
+// after the other. → [{ id, ok, to?, commit?, error? }]
+async function applyUpdates(ids = []) {
+  const wanted = ids.length ? new Set(ids) : null;
+  const out = [];
+  for (const { id, origin } of gitInstalled()) {
+    if (wanted && !wanted.has(id)) continue;
+    const update = computeUpdate(origin, REG.versions.get(origin.repo)?.value);
+    if (!update) { if (wanted) out.push({ id, ok: false, error: 'no update' }); continue; }
+    try {
+      const r = await installExtension({ repo: origin.repo, ref: update.to, path: origin.path || '.', id });
+      out.push({ id, ok: true, to: update.to, commit: r.commit });
+    } catch (e) {
+      out.push({ id, ok: false, error: e.message || String(e) });
+    }
+  }
+  notify();
+  return out;
+}
+
+// The service checks for updates a little after it starts, then every six hours.
+function scheduleUpdateChecks() {
+  if (REG.updateTimer) return;
+  const tick = () => checkUpdates().catch((e) => console.error('[hooked] extension updates:', e?.message || e));
+  setTimeout(tick, 60_000).unref?.();
+  REG.updateTimer = setInterval(tick, UPDATES_EVERY_MS);
+  REG.updateTimer.unref?.();
+}
+
 // Fetches an extension from git, places it in the installed root and loads it, with no restart.
 // Same steps as the launcher (desktop/launcher/src/runner.rs): clone the ref, check the manifest,
 // stage `<id>.next` with its `.origin.json`, swap it with the live folder, reload. A version that
@@ -628,6 +714,7 @@ function bootExtensions({ service = false, watch = false } = {}) {
     try {
       for (const id of [...new Set([...idsOnDisk(), ...REG.loaded.keys()])]) await reloadExtension(id);
       if (watch) watchRoots();
+      if (service) scheduleUpdateChecks();
       pruneCache();
     } finally {
       REG.booting = false;
@@ -729,6 +816,8 @@ function describe(entry, settings) {
     tools: entry.tools,
     errors: entry.errors,
     badge: entry.running ? entry.badge ?? null : null,
+    // Installed from git: what it can move to (`checkUpdates`), or why the check failed.
+    update: updateOf(entry),
   };
 }
 
@@ -758,6 +847,7 @@ function listExtensions(settings = readSettings()) {
     extensions: [...REG.loaded.values()].sort((a, b) => a.id.localeCompare(b.id)).map((e) => describe(e, settings)),
     rejected: [...REG.rejected.values()].map(({ id, dir, source, error }) => ({ id, dir, source, error, origin: readOrigin(dir) })),
     pending: pendingOnDisk(),
+    updatesCheckedAt: REG.updatesCheckedAt || null,
   };
 }
 
@@ -925,7 +1015,7 @@ function extensionToolsOn(id, settings = readSettings()) {
 
 export {
   matchRoute,
-  bootExtensions, extensionsBooting, extensionsReady, extensionsAfterResume, reloadExtension, installExtension, listVersions, applyExtensionSettings, listExtensions, extensionEnabled,
+  bootExtensions, extensionsBooting, extensionsReady, extensionsAfterResume, reloadExtension, installExtension, listVersions, checkUpdates, applyUpdates, applyExtensionSettings, listExtensions, extensionEnabled,
   enabledExtensionIds, extensionAvailability, extensionToolFiles, sessionToolFiles, sessionInstructions, reservedTags, suggestSessionTags, extensionLabel, dispatchExtensionRoute, callExtensionRoute, extensionOffResponse,
   getExtensionSettings, saveExtensionSettings, extensionToolsOn, setExtensionsNotifier, emitExtensionEvent,
 };
