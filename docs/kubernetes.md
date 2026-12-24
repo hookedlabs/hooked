@@ -1,6 +1,6 @@
 # hooked on Kubernetes
 
-The image `ghcr.io/qjoly/hooked` (amd64 and arm64, built by `.github/workflows/image.yml`) and the
+The image `ghcr.io/hookedlabs/hooked` (amd64 and arm64, built by `.github/workflows/image.yml`) and the
 chart `deploy/helm/hooked` run hooked in one pod. Sessions run inside that pod, so whatever they
 need (git, gh, credentials, the projects) has to be there.
 

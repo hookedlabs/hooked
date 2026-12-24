@@ -169,7 +169,7 @@ http://localhost:4123.
 ## Installation
 
 ```bash
-git clone git@github.com:qjoly/hooked.git
+git clone git@github.com:hookedlabs/hooked.git
 cd hooked
 
 mise trust        # allow the project's mise.toml
@@ -208,7 +208,7 @@ PORT=4123 npm start
 <details>
 <summary><strong>On Kubernetes</strong></summary>
 
-An image (`ghcr.io/qjoly/hooked`) and a Helm chart (`deploy/helm/hooked`) run hooked in a single
+An image (`ghcr.io/hookedlabs/hooked`) and a Helm chart (`deploy/helm/hooked`) run hooked in a single
 pod with a persistent home. See [docs/kubernetes.md](docs/kubernetes.md).
 
 </details>
@@ -216,9 +216,9 @@ pod with a persistent home. See [docs/kubernetes.md](docs/kubernetes.md).
 ## Pre-releases
 
 Every merge to `main` is built for every platform and published to the
-[`edge` pre-release](https://github.com/qjoly/hooked/releases/tag/edge): the desktop app (macOS on
+[`edge` pre-release](https://github.com/hookedlabs/hooked/releases/tag/edge): the desktop app (macOS on
 Apple silicon, Windows x64, Linux x64), the Android APK and an unsigned iOS IPA, which has to be signed
-again on install (see [ios/README.md](ios/README.md)). The container image `ghcr.io/qjoly/hooked:latest`
+again on install (see [ios/README.md](ios/README.md)). The container image `ghcr.io/hookedlabs/hooked:latest`
 follows `main` too.
 
 The last 20 builds are also kept, each as its own `build-<N>` release, so an app can go back to one.
@@ -231,7 +231,7 @@ Gatekeeper refuses an app that is only signed ad hoc, while `curl` leaves no suc
 updates itself the same way).
 
 ```sh
-curl -fsSL -o /tmp/hooked.zip https://github.com/qjoly/hooked/releases/download/edge/hooked-desktop-macos-arm64.zip
+curl -fsSL -o /tmp/hooked.zip https://github.com/hookedlabs/hooked/releases/download/edge/hooked-desktop-macos-arm64.zip
 ditto -xk /tmp/hooked.zip /Applications
 ```
 

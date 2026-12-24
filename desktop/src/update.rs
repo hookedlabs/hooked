@@ -1205,10 +1205,10 @@ mod tests {
     fn downloads_are_listed_per_platform_and_source() {
         let updates = json!({
             "latest": { "commit": "aaaaaaa", "date": "2026-12-01", "assets": {
-                "android": { "url": "https://github.com/qjoly/hooked/releases/download/build-9/a.apk", "sha256": "ab".repeat(32) },
+                "android": { "url": "https://github.com/hookedlabs/hooked/releases/download/build-9/a.apk", "sha256": "ab".repeat(32) },
                 "ios": { "url": "https://example.com/a.ipa", "sha256": "ab".repeat(32) } } },
             "releases": [ { "tag": "build-8", "build": 8, "commit": "bbbbbbb", "date": "2026-11-30", "assets": {
-                "android": { "url": "https://github.com/qjoly/hooked/releases/download/build-8/a.apk", "sha256": "cd".repeat(32) } } } ]
+                "android": { "url": "https://github.com/hookedlabs/hooked/releases/download/build-8/a.apk", "sha256": "cd".repeat(32) } } } ]
         });
         let d = parse_downloads(&updates, Some(&local_answer()));
         let keys = |p: &str, src: Source| -> Vec<&str> {
@@ -1251,7 +1251,7 @@ mod tests {
     #[test]
     fn a_service_build_is_only_ever_one_of_its_own_files() {
         assert!(is_service_build("/api/client-builds/file?platform=windows-x64&id=abc1234"));
-        assert!(is_trusted_download("https://github.com/qjoly/hooked/releases/download/edge/x"));
+        assert!(is_trusted_download("https://github.com/hookedlabs/hooked/releases/download/edge/x"));
         for url in ["/api/client-builds/file?id=../x&..", "/api/desktop/download", "https://example.com/api/client-builds/file?x", ""] {
             assert!(!is_service_build(url), "{url}");
         }
@@ -1266,13 +1266,13 @@ mod tests {
     }
 
     const HEX: &str = "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12";
-    const BASE: &str = "https://github.com/qjoly/hooked/releases/download/edge";
+    const BASE: &str = "https://github.com/hookedlabs/hooked/releases/download/edge";
 
     fn answer() -> Value {
         json!({
             "latest": {
                 "commit": "abc1234", "build": 1234, "builtAt": 1795000000u64, "date": "2026-11-28",
-                "releaseUrl": "https://github.com/qjoly/hooked/releases/tag/edge",
+                "releaseUrl": "https://github.com/hookedlabs/hooked/releases/tag/edge",
                 "assets": {
                     "linux-x64": { "name": "hooked-desktop-linux-x64.tar.gz", "url": format!("{BASE}/hooked-desktop-linux-x64.tar.gz"), "sha256": HEX, "size": 9 },
                     "macos-arm64": { "name": "hooked-desktop-macos-arm64.zip", "url": format!("{BASE}/hooked-desktop-macos-arm64.zip"), "sha256": HEX, "size": 9 },
@@ -1322,13 +1322,13 @@ mod tests {
     fn only_a_github_release_download_is_ever_fetched() {
         for url in [
             "/api/desktop/download?platform=linux-x64",
-            "http://github.com/qjoly/hooked/releases/download/edge/x.tar.gz",
-            "https://github.com.example.com/qjoly/hooked/releases/download/edge/x.tar.gz",
-            "https://example.com/qjoly/hooked/releases/download/edge/x.tar.gz",
-            "https://github.com/qjoly/hooked/archive/refs/heads/main.tar.gz",
-            "https://github.com/qjoly/hooked/releases/latest",
-            "https://github.com/qjoly/hooked?next=/releases/download/",
-            "https://github.com/qjoly/hooked#/releases/download/",
+            "http://github.com/hookedlabs/hooked/releases/download/edge/x.tar.gz",
+            "https://github.com.example.com/hookedlabs/hooked/releases/download/edge/x.tar.gz",
+            "https://example.com/hookedlabs/hooked/releases/download/edge/x.tar.gz",
+            "https://github.com/hookedlabs/hooked/archive/refs/heads/main.tar.gz",
+            "https://github.com/hookedlabs/hooked/releases/latest",
+            "https://github.com/hookedlabs/hooked?next=/releases/download/",
+            "https://github.com/hookedlabs/hooked#/releases/download/",
             "",
         ] {
             let mut a = answer();
@@ -1577,12 +1577,12 @@ mod tests {
         assert!(!next.exists(), "the staged copy is not left behind");
     }
 
-    const KEPT: &str = "https://github.com/qjoly/hooked/releases/download";
+    const KEPT: &str = "https://github.com/hookedlabs/hooked/releases/download";
 
     fn kept(tag: &str, build: u64, commit: &str, built_at: u64) -> Value {
         json!({
             "tag": tag, "build": build, "commit": commit, "builtAt": built_at, "date": "2026-11-20",
-            "releaseUrl": format!("https://github.com/qjoly/hooked/releases/tag/{tag}"),
+            "releaseUrl": format!("https://github.com/hookedlabs/hooked/releases/tag/{tag}"),
             "assets": {
                 "linux-x64": { "name": "hooked-desktop-linux-x64.tar.gz", "url": format!("{KEPT}/{tag}/hooked-desktop-linux-x64.tar.gz"), "sha256": HEX, "size": 9 },
                 "android": { "name": "hooked-android.apk", "url": format!("{KEPT}/{tag}/hooked-android.apk"), "sha256": HEX, "size": 9 }

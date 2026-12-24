@@ -4,6 +4,6 @@ description: Dashboard that drives Claude Code sessions, in a single pod with a 
 type: application
 version: 0.4.0
 appVersion: "2.0.0"
-home: https://github.com/qjoly/hooked
+home: https://github.com/hookedlabs/hooked
 sources:
-  - https://github.com/qjoly/hooked
+  - https://github.com/hookedlabs/hooked

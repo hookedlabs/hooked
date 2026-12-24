@@ -3,7 +3,7 @@
 # OIDC, Tailscale, Teleport...).
 
 image:
-  repository: ghcr.io/qjoly/hooked
+  repository: ghcr.io/hookedlabs/hooked
   # Pin a `sha-<commit>` or release tag in production.
   tag: latest
   pullPolicy: IfNotPresent

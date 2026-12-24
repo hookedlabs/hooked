@@ -2,7 +2,7 @@
  * The Che controller's configuration: che.json in HOOKED_DIR (mode 0600), the environment over it
  * (the Helm chart sets the environment), and defaults.
  *
- *   { "namespace": "hooked-workspaces", "image": "ghcr.io/qjoly/hooked:latest",
+ *   { "namespace": "hooked-workspaces", "image": "ghcr.io/hookedlabs/hooked:latest",
  *     "hubUrl": "http://hooked.hooked.svc:4123", "idleMinutes": 60, "onIdle": "stop",
  *     "deleteAfterHours": 72, "maxWorkspaces": 5, "startMinutes": 20, "memoryLimit": "4Gi",
  *     "cpuLimit": "2", "routingClass": "che", "storage": "per-workspace", "hubId": "<random>" }
@@ -25,7 +25,7 @@ const configFile = () => path.join(core().hookedDir, 'che.json');
 
 const DEFAULTS = {
   namespace: '',
-  image: 'ghcr.io/qjoly/hooked:latest',
+  image: 'ghcr.io/hookedlabs/hooked:latest',
   hubUrl: '',
   idleMinutes: 60,
   onIdle: 'stop',

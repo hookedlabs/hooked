@@ -11,8 +11,8 @@
  *   'workspaces/config'   the Che configuration (owner); keys set by the environment are left out
  */
 
-const README = 'https://github.com/qjoly/hooked/blob/main/extensions/hub/README.md';
-const CHE_README = 'https://github.com/qjoly/hooked/blob/main/extensions/hub/CHE.md';
+const README = 'https://github.com/hookedlabs/hooked/blob/main/extensions/hub/README.md';
+const CHE_README = 'https://github.com/hookedlabs/hooked/blob/main/extensions/hub/CHE.md';
 const MODES = { tunnel: 'tunnel (the node dials in)', direct: 'direct (the hub calls it)' };
 const STATUS_TONE = { online: 'ok', offline: 'muted', incompatible: 'error' };
 const PHASE_TONE = { running: 'ok', starting: 'warn', launching: 'warn', failed: 'error', stopped: 'muted' };
@@ -20,7 +20,7 @@ const WS_MODES = [['', 'default'], ['acceptEdits', 'accept edits'], ['auto', 'au
 export const CHE_CONFIG_KEYS = [
   ['namespace', 'Namespace', 'hooked-workspaces'],
   ['hubUrl', 'Hub URL (as workspaces reach it)', 'http://hooked.hooked.svc:4123'],
-  ['image', 'Workspace image', 'ghcr.io/qjoly/hooked:latest'],
+  ['image', 'Workspace image', 'ghcr.io/hookedlabs/hooked:latest'],
   ['idleMinutes', 'Idle after (minutes)', '60'],
   ['onIdle', 'When idle (stop | delete)', 'stop'],
   ['deleteAfterHours', 'Delete stopped after (hours, 0 = never)', '72'],
