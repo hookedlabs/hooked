@@ -1,6 +1,7 @@
 mod artifacts;
 mod deck;
 mod dock;
+mod extensions;
 mod fleet;
 mod ghdetail;
 pub(crate) mod ghrun;
@@ -121,12 +122,12 @@ pub fn view(s: &Hooked, cx: &mut Cx<Hooked>) -> El {
         Page::Skills => pages::skills(s, &k),
         Page::Settings => settings::view(s, &k),
         Page::Prompts => pages::prompts(s, &k),
-        Page::Extensions => pages::extensions(s, &k),
+        Page::Extensions => extensions::view(s, &k),
     };
     let mut body = row().key("body").w_full().grow(1.0).min_h(0.0);
     body = if s.focus {
         body
-    } else if s.page == Page::Settings {
+    } else if matches!(s.page, Page::Settings | Page::Extensions) {
         body.child(settings::toc(s, &k))
     } else if s.sidebar_open {
         body.child(sidebar(s, &k, &mut layer))
@@ -199,6 +200,7 @@ pub fn view(s: &Hooked, cx: &mut Cx<Hooked>) -> El {
         layer.push(organize::view(s, &k));
     }
     layer.extend(incidents::modal(s, &k));
+    layer.extend(extensions::modal(s, &k));
     rune_kit::root(crate::knobs::side(base, s, k.dark), layer)
         .on_window_focus(|s: &mut Hooked, gained: bool, _| s.window_focus(gained))
         .on_paste_content(

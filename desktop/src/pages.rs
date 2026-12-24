@@ -332,10 +332,9 @@ pub struct PageData {
     pub wt_names: Option<TextEdit>,
     pub wt_cleanup: Option<Value>,
     pub wt_pull: Option<Value>,
-    pub settings_tops: Vec<f32>,
-    pub settings_last_h: f32,
-    pub settings_view: [f32; 2],
-    pub settings_active: usize,
+    /// The page of Settings shown (`view::settings::PAGES`) and the rail's search.
+    pub settings_page: usize,
+    pub settings_query: TextEdit,
 }
 
 /// What the settings sections of extensions read, each only while its extension is on: the
@@ -854,7 +853,10 @@ impl Hooked {
             Page::Incidents => self.inc.lists[self.inc.scope].loaded_at = None,
             Page::Skills => self.pages.skills = None,
             Page::Settings => self.pages.settings_stale = true,
-            Page::Extensions => self.load_extensions(),
+            Page::Extensions => {
+                self.load_extensions();
+                self.load_extension_settings();
+            }
             _ => {}
         }
     }

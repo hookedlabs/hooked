@@ -138,7 +138,7 @@ only. Every shortcut can be rebound in the settings.
 
 GitHub, incident.io, Cron and Flows are extensions: each can be switched off as a whole in
 Settings → Extensions (page, background work, settings and the tools sessions get). More can be
-installed from any git repository in Settings → Extensions → Install from git, with no restart. See
+installed from any git repository from the Extensions page (Install from git), with no restart. See
 [docs/extensions.md](docs/extensions.md).
 
 | Extension | What it brings |
