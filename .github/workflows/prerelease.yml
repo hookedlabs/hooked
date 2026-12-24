@@ -69,7 +69,7 @@ jobs:
         run: |
           ls -l
           sha256sum hooked-* > SHA256SUMS
-          N=$(git rev-list --count HEAD)
+          N=$(( $(git rev-list --count HEAD) + $(cat "$(git rev-parse --show-toplevel)/build-offset") ))
           BUILD_TAG="build-$N"
           COMMIT=$(git rev-parse --short=7 HEAD)
           BUILT_AT=$(git log -1 --format=%ct)

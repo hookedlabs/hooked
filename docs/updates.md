@@ -31,12 +31,13 @@ Next to the assets, `edge` holds `SHA256SUMS`, `manifest.json` (the latest build
   "builtAt": 1764530000,
   "date": "2026-11-30",
   "assets": {
-    "android": { "name": "hooked-android.apk", "url": "https://github.com/qjoly/hooked/releases/download/edge/hooked-android.apk", "sha256": "…", "size": 12345678 }
+    "android": { "name": "hooked-android.apk", "url": "https://github.com/hookedlabs/hooked/releases/download/edge/hooked-android.apk", "sha256": "…", "size": 12345678 }
   }
 }
 ```
 
-- `build` is the commit count (`git rev-list --count HEAD`). It is the Android `versionCode` and the
+- `build` is the commit count (`git rev-list --count HEAD`) plus the number in `build-offset`, the
+  commits squashed when hooked moved to hookedlabs. It is the Android `versionCode` and the
   iOS `CFBundleVersion` of a pre-release build, so it only ever grows along `main`.
 - `builtAt` is the commit time in Unix seconds, what the desktop app compares
   (`HOOKED_BUILD_TIME`). `commit` is the short hash (7 characters).
@@ -65,14 +66,14 @@ seconds) and answers, for any client:
 {
   "latest": {
     "commit": "76aa759", "build": 1234, "builtAt": 1764530000, "date": "2026-11-30",
-    "releaseUrl": "https://github.com/qjoly/hooked/releases/tag/edge",
+    "releaseUrl": "https://github.com/hookedlabs/hooked/releases/tag/edge",
     "assets": { "android": { "name": "…", "url": "https://github.com/…/releases/download/edge/…", "sha256": "…", "size": 1 } }
   },
   "server": { "commit": "70aa759", "builtAt": 1764500000, "build": 1200 },
   "serverBehind": true,
   "releases": [
     { "tag": "build-1234", "build": 1234, "commit": "76aa759", "builtAt": 1764530000, "date": "2026-11-30",
-      "releaseUrl": "https://github.com/qjoly/hooked/releases/tag/build-1234",
+      "releaseUrl": "https://github.com/hookedlabs/hooked/releases/tag/build-1234",
       "assets": { "android": { "name": "…", "url": "https://github.com/…/releases/download/build-1234/…", "sha256": "…", "size": 1 } } }
   ],
   "checkedAt": 1764530100,
@@ -92,7 +93,7 @@ seconds) and answers, for any client:
 - `releases` is the kept builds, newest first (`[]` when the index is missing, unreadable or the check
   is off). It comes from `index.json`, whose failure never costs `latest`. An entry's assets are kept
   only when they are downloads of that entry's own release in this repository.
-- `HOOKED_UPDATES_REPO` (default `qjoly/hooked`) names the repository; `HOOKED_NO_UPDATE_CHECK=1`
+- `HOOKED_UPDATES_REPO` (default `hookedlabs/hooked`) names the repository; `HOOKED_NO_UPDATE_CHECK=1`
   stops the service from calling GitHub (`latest` stays `null`).
 
 ## What an app does

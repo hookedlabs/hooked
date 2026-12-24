@@ -53,7 +53,7 @@ jobs:
           cp target/release/hooked-rune "$APP/Contents/MacOS/"
           cp Info.plist "$APP/Contents/"
           cp icons/icon.icns "$APP/Contents/Resources/"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(git rev-list --count HEAD)" "$APP/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(( $(git rev-list --count HEAD) + $(cat "$(git rev-parse --show-toplevel)/build-offset") ))" "$APP/Contents/Info.plist"
           # Ad hoc, as in scripts/install-app: the signature has to carry the bundle id, or macOS
           # ignores the Local Network permission granted to it.
           codesign --force --sign - "$APP"
