@@ -6,13 +6,14 @@ plugins {
 // The pre-release workflow passes a build number that grows with every commit
 // (-Phooked.versionCode / -Phooked.versionName) and the keystore it signs with (HOOKED_KEYSTORE_FILE
 // and HOOKED_KEYSTORE_PASSWORD). A local build passes none of them: it signs with the debug key and
-// takes the commit count itself, so a build of main carries the pre-release's build number and is
+// takes the commit count itself (plus build-offset: the commits squashed by the move to hookedlabs), so a build of main carries the pre-release's build number and is
 // not offered an update. Without git (or history) it falls back to 2, a development build.
 val buildNumber = providers.gradleProperty("hooked.versionCode").orNull?.toInt() ?: runCatching {
     providers.exec {
         commandLine("git", "rev-list", "--count", "HEAD")
         isIgnoreExitValue = true
     }.standardOutput.asText.get().trim().toIntOrNull()
+        ?.plus(rootProject.file("../build-offset").readText().trim().toInt())
 }.getOrNull()
 val buildName = providers.gradleProperty("hooked.versionName").orNull
 val keystoreFile = providers.environmentVariable("HOOKED_KEYSTORE_FILE").orNull

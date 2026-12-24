@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UpdatesDataTest {
-    private val apk = "https://github.com/qjoly/hooked/releases/download/edge/hooked-android.apk"
+    private val apk = "https://github.com/hookedlabs/hooked/releases/download/edge/hooked-android.apk"
 
     private fun answer(
         build: Int? = 1234,
@@ -20,7 +20,7 @@ class UpdatesDataTest {
             {
               "latest": {
                 "commit": "76aa759", "build": ${build ?: "null"}, "builtAt": 1764530000, "date": "2026-11-30",
-                "releaseUrl": "https://github.com/qjoly/hooked/releases/tag/edge", "assets": $assets
+                "releaseUrl": "https://github.com/hookedlabs/hooked/releases/tag/edge", "assets": $assets
               },
               "server": { "commit": "70aa759", "builtAt": 1764500000, "build": 1200 },
               "serverBehind": $serverBehind,
@@ -38,7 +38,7 @@ class UpdatesDataTest {
         assertEquals(1234L, latest.build)
         assertEquals(1764530000L, latest.builtAt)
         assertEquals("2026-11-30", latest.date)
-        assertEquals("https://github.com/qjoly/hooked/releases/tag/edge", latest.releaseUrl)
+        assertEquals("https://github.com/hookedlabs/hooked/releases/tag/edge", latest.releaseUrl)
         assertEquals(UpdateAsset("hooked-android.apk", apk, "ab", 12L), latest.assets["android"])
         assertEquals(ServerBuild("70aa759", 1200L, 1764500000L), a.server)
         assertEquals(true, a.serverBehind)
@@ -97,10 +97,10 @@ class UpdatesDataTest {
 
     @Test fun `only a GitHub release download is accepted`() {
         assertTrue(isGithubDownload(apk))
-        assertFalse(isGithubDownload("http://github.com/qjoly/hooked/releases/download/edge/a.apk"))
-        assertFalse(isGithubDownload("https://github.com.evil.example/qjoly/hooked/releases/download/edge/a.apk"))
-        assertFalse(isGithubDownload("https://evil.example/https://github.com/qjoly/hooked/releases/download/edge/a.apk"))
-        assertFalse(isGithubDownload("https://github.com/qjoly/hooked/releases/tag/edge"))
+        assertFalse(isGithubDownload("http://github.com/hookedlabs/hooked/releases/download/edge/a.apk"))
+        assertFalse(isGithubDownload("https://github.com.evil.example/hookedlabs/hooked/releases/download/edge/a.apk"))
+        assertFalse(isGithubDownload("https://evil.example/https://github.com/hookedlabs/hooked/releases/download/edge/a.apk"))
+        assertFalse(isGithubDownload("https://github.com/hookedlabs/hooked/releases/tag/edge"))
         assertFalse(isGithubDownload("https://objects.githubusercontent.com/releases/download/a.apk"))
         assertFalse(isGithubDownload(""))
 

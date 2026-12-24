@@ -31,7 +31,7 @@ jobs:
             -project Hooked.xcodeproj -scheme Hooked -configuration Release \
             -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Hooked.xcarchive" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= \
-            CURRENT_PROJECT_VERSION="$(git rev-list --count HEAD)"
+            CURRENT_PROJECT_VERSION="$(( $(git rev-list --count HEAD) + $(cat "$(git rev-parse --show-toplevel)/build-offset") ))"
       - name: Package
         run: |
           mkdir Payload

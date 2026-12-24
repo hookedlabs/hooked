@@ -84,7 +84,7 @@ over it (the Helm chart sets it; those keys show read-only):
 |---|---|---|---|
 | `namespace` | `HOOKED_CHE_NAMESPACE` | the pod's namespace | where DevWorkspaces go (the Role is limited to it) |
 | `hubUrl` | `HOOKED_CHE_HUB_URL` | — | how workspaces reach the hub: https, or `http://<svc>.<ns>.svc:<port>` |
-| `image` | `HOOKED_CHE_IMAGE` | `ghcr.io/qjoly/hooked:latest` | hooked + Claude Code + pi |
+| `image` | `HOOKED_CHE_IMAGE` | `ghcr.io/hookedlabs/hooked:latest` | hooked + Claude Code + pi |
 | `maxWorkspaces` | `HOOKED_CHE_MAX_WORKSPACES` | 5 | failed ones do not count |
 | `idleMinutes` | `HOOKED_CHE_IDLE_MINUTES` | 60 | |
 | `onIdle` | | `stop` | or `delete` |

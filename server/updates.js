@@ -28,8 +28,8 @@ const CACHE = Symbol.for('hooked.updates.cache');
 const cache = () => (globalThis[CACHE] ??= { latest: null, releases: [], error: null, checkedAt: null, fetchedAt: 0, attemptAt: 0, inflight: null, server: undefined });
 
 export function updatesRepo() {
-  const repo = process.env.HOOKED_UPDATES_REPO || 'qjoly/hooked';
-  return /^[\w.-]+\/[\w.-]+$/.test(repo) ? repo : 'qjoly/hooked';
+  const repo = process.env.HOOKED_UPDATES_REPO || 'hookedlabs/hooked';
+  return /^[\w.-]+\/[\w.-]+$/.test(repo) ? repo : 'hookedlabs/hooked';
 }
 
 const downloadBase = (repo, tag = 'edge') => `https://github.com/${repo}/releases/download/${tag}/`;
@@ -151,7 +151,16 @@ export async function serverBuild({ root, dev = underVite() } = {}) {
   // A shallow clone counts a short history: no build number is better than a wrong one.
   const shallow = await git(root, ['rev-parse', '--is-shallow-repository']);
   const count = shallow === 'false' ? await git(root, ['rev-list', '--count', rev]) : null;
-  return { commit, builtAt: time ? int(Number(time)) : null, build: count ? int(Number(count)) : null };
+  return { commit, builtAt: time ? int(Number(time)) : null, build: count ? int(Number(count) + buildOffset(root)) : null };
+}
+
+// The commits squashed by the move to hookedlabs: the build number goes on from the old history.
+function buildOffset(root) {
+  try {
+    return Number(fs.readFileSync(path.join(root, 'build-offset'), 'utf8').trim()) || 0;
+  } catch {
+    return 0;
+  }
 }
 
 async function fetchJson(fetchImpl, url) {

@@ -85,7 +85,7 @@ jobs:
           {
             echo "commit=$(git rev-parse --short=7 HEAD)"
             echo "time=$(git log -1 --format=%ct)"
-            echo "number=$(git rev-list --count HEAD)"
+            echo "number=$(( $(git rev-list --count HEAD) + $(cat "$(git rev-parse --show-toplevel)/build-offset") ))"
           } >> "$GITHUB_OUTPUT"
       - id: build
         uses: docker/build-push-action@v7

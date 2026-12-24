@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BuildChoiceTest {
-    private fun url(tag: String) = "https://github.com/qjoly/hooked/releases/download/$tag/hooked-android.apk"
+    private fun url(tag: String) = "https://github.com/hookedlabs/hooked/releases/download/$tag/hooked-android.apk"
 
     private fun release(
         build: Long,

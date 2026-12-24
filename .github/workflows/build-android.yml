@@ -48,7 +48,7 @@ jobs:
       - name: Build
         working-directory: android
         run: |
-          N=$(git rev-list --count HEAD)
+          N=$(( $(git rev-list --count HEAD) + $(cat "$(git rev-parse --show-toplevel)/build-offset") ))
           ./gradlew --no-daemon assembleRelease \
             -Phooked.versionCode="$N" \
             -Phooked.versionName="2.0.0-edge.$N+$(git rev-parse --short=7 HEAD)"

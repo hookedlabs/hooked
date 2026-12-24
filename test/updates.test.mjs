@@ -10,7 +10,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { normalizeManifest, normalizeIndex, isServerBehind, serverBuild, updatesInfo, resetUpdatesCache } from '../server/updates.js';
 
-const REPO = 'qjoly/hooked';
+const REPO = 'hookedlabs/hooked';
 const BASE = `https://github.com/${REPO}/releases/download/edge/`;
 const HEX = 'ab'.repeat(32);
 

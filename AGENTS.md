@@ -533,7 +533,7 @@ platform and moves the `edge` pre-release onto it. Full contract in `docs/update
   that is not there. Never edit a `build-<N>` release by hand. Android cannot go back to a lower
   `versionCode` over an installed build (it takes an uninstall), which the app says; the service is
   never switched from an app (it would restart and cut every driven session).
-- **The build number is the commit count** (`git rev-list --count HEAD`): Android `versionCode`, iOS
+- **The build number is the commit count plus `build-offset`** (`git rev-list --count HEAD`, plus the 985 commits squashed when hooked moved to hookedlabs): Android `versionCode`, iOS
   `CFBundleVersion`, the manifest's `build`. It has to grow along `main`, which is why those two never
   get a hand-written number. A development build (Android `versionCode` below 100, iOS build `1`) is
   never offered an update.

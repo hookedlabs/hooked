@@ -52,7 +52,7 @@ pub fn test_notification() {
         "hooked test notification",
         "Notifications from hooked show up here",
         "gh",
-        "https://github.com/qjoly/hooked",
+        "https://github.com/hookedlabs/hooked",
     );
 }
 
