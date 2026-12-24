@@ -272,10 +272,10 @@ Every optional feature is an extension: one folder each (`extensions/<id>/` with
 `extension.json`), switched as a whole in Settings → Extensions (`settings.extensions`). Pages:
 Stats, Digest, Memory, Skills, Prompts, Cron, GitHub, Flows, Learning (off by default: a
 `featureFlags.learning` left on carries over to its switch, `learningFromFlag` in
-`server/settings.js`). Session lens: Trace, and Artifacts (desktop app only). Review filter: Hide
-tests (desktop app, native and web). Service builds of the desktop app: Client builds (off by default). Agent tools only: Show your work, Panels, Side quests (off by default). The PR approval gate (hookedlabs/hooked-ext-pr-gate), Universal Artifacts (hookedlabs/hooked-ext-universal-artifacts) and Grafana views (hookedlabs/hooked-ext-grafana) are installed from the store: the wait behind the gate (`/api/pr-approval`, answers `extension_off` without the extension) the Universal Artifacts lens and the Grafana window (native desktop code, keyed by the extension id) stay in the core.
+`server/settings.js`). Session lens: Trace. Review filter: Hide
+tests (desktop app, native and web). Service builds of the desktop app: Client builds (off by default). Agent tools only: Show your work, Panels, Side quests (off by default). The PR approval gate (hookedlabs/hooked-ext-pr-gate), Universal Artifacts (hookedlabs/hooked-ext-universal-artifacts), Artifacts (hookedlabs/hooked-ext-artifacts) and Grafana views (hookedlabs/hooked-ext-grafana) are installed from the store: the wait behind the gate (`/api/pr-approval`, answers `extension_off` without the extension) the Universal Artifacts and Artifacts lenses and the Grafana window (native desktop code, keyed by the extension id) stay in the core.
 Settings and background work: the 5-hour window (`warmup`), Remote control, Auto-pull, Worktree
-cleanup, Auto-tags, Desk panel (off by default). Digest, GitHub, Flows and Artifacts are off by default too. The full list, the contract and what stays in the core and why are in
+cleanup, Auto-tags, Desk panel (off by default). Digest, GitHub and Flows are off by default too. The full list, the contract and what stays in the core and why are in
 `docs/extensions.md`. Each extension's README holds its own rules and traps; read it before
 touching the extension.
 
