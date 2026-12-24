@@ -26,9 +26,7 @@
   <a href="docs/extensions.md">Extensions</a>
 </p>
 
-<p align="center">
-  <a href="https://github.com/hookedlabs/hooked/releases/download/trailer/hooked-trailer.mp4"><img alt="Watch the trailer (46 s)" src="docs/images/trailer-poster.jpg" width="100%"></a>
-</p>
+https://github.com/user-attachments/assets/08306d19-51f2-4a22-9091-6401813fa8f5
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/deck-dark.jpg">
