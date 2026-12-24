@@ -276,18 +276,26 @@ fn detail(s: &Hooked, k: &Kit, e: &ExtInfo) -> El {
     let update = (e.source == "installed"
         && e.origin.as_ref().is_some_and(|o| o["repo"].is_string()))
     .then(|| {
-        Button::new(if s.ext.installing {
-            "Updating…"
+        // From a tag, Update moves to the newer release; from a branch, to its newest commit.
+        let newer = s.newer_version(id);
+        let label = match (&newer, s.ext.installing) {
+            (_, true) => "Updating…".to_string(),
+            (Some(v), false) => format!("Update to {v}"),
+            (None, false) => "Update".to_string(),
+        };
+        let variant = if newer.is_some() {
+            ButtonVariant::Contrast
         } else {
-            "Update"
-        })
-        .icon(&icons::REFRESH)
-        .variant(ButtonVariant::Outline)
-        .control_size(ControlSize::Regular)
-        .disabled(s.ext.installing)
-        .on_press(move |s: &mut Hooked| s.update_extension(id))
-        .build(k)
-        .key("ext-update")
+            ButtonVariant::Outline
+        };
+        Button::new(label)
+            .icon(&icons::REFRESH)
+            .variant(variant)
+            .control_size(ControlSize::Regular)
+            .disabled(s.ext.installing)
+            .on_press(move |s: &mut Hooked| s.update_extension(id, newer.as_deref()))
+            .build(k)
+            .key("ext-update")
     });
     let head = row()
         .w_full()
@@ -375,6 +383,16 @@ fn detail(s: &Hooked, k: &Kit, e: &ExtInfo) -> El {
             None => format!("Installed by hand · {}", e.version),
         },
     };
+    if let Some(r) = e.origin.as_ref().and_then(|o| o["ref"].as_str()) {
+        let note = match (s.newer_version(id), s.ext.origin_versions.get(id)) {
+            (Some(v), _) => format!(" · {v} is available"),
+            (None, Some(v)) if v["latest"].as_str() == Some(r) => {
+                " · the latest release".to_string()
+            }
+            _ => String::new(),
+        };
+        facts.push(fact(k, "Version", format!("{r}{note}")));
+    }
     facts.push(fact(k, "Source", source));
     body.child(group(k, "ext-facts", "WHAT IT ADDS".into(), facts))
 }
@@ -495,6 +513,70 @@ fn preview_card(k: &Kit, p: &Value) -> El {
         )
 }
 
+/// The versions found in the repository, as buttons: the releases (newest first, at most 8), then
+/// the default branch. The one checked is highlighted; a click checks another.
+fn versions_row(s: &Hooked, k: &Kit) -> Option<El> {
+    let v = s.ext.versions.as_ref()?;
+    let current = s.ext.install_ref.text.trim().to_string();
+    let mut names: Vec<(String, bool)> = v["tags"]
+        .as_array()?
+        .iter()
+        .filter_map(|t| Some((t["name"].as_str()?.to_string(), t["prerelease"] == true)))
+        .take(8)
+        .collect();
+    if let Some(b) = v["defaultBranch"].as_str() {
+        names.push((b.to_string(), false));
+    }
+    if names.is_empty() {
+        return None;
+    }
+    let latest = v["latest"].as_str().unwrap_or("");
+    let buttons = names.into_iter().enumerate().map(|(i, (name, pre))| {
+        let label = match (
+            name == latest,
+            pre,
+            v["defaultBranch"].as_str() == Some(name.as_str()),
+        ) {
+            (true, _, _) => format!("{name} · latest"),
+            (_, true, _) => format!("{name} · pre-release"),
+            (_, _, true) => format!("{name} · branch"),
+            _ => name.clone(),
+        };
+        let on = name == current;
+        Button::new(label)
+            .variant(if on {
+                ButtonVariant::Contrast
+            } else {
+                ButtonVariant::Outline
+            })
+            .control_size(ControlSize::Small)
+            .disabled(s.ext.installing)
+            .on_press(move |s: &mut Hooked| s.pick_version(&name))
+            .build(k)
+            .key(format!("ext-version-{i}"))
+    });
+    let count = v["tags"].as_array().map_or(0, Vec::len);
+    Some(
+        col()
+            .key("ext-versions")
+            .w_full()
+            .gap(6.0)
+            .child(
+                text(if count == 0 {
+                    "No release yet: the default branch is installed.".to_string()
+                } else {
+                    format!(
+                        "Versions · {count} release{}",
+                        if count == 1 { "" } else { "s" }
+                    )
+                })
+                .font(k.ty.text_xsmall_medium)
+                .color(k.c.text_muted),
+            )
+            .child(buttons.fold(row().w_full().gap(6.0).flex_wrap(), |r, b| r.child(b))),
+    )
+}
+
 /// The install dialog, over the page.
 pub fn modal(s: &Hooked, k: &Kit) -> Option<El> {
     if !s.ext.install_open || !matches!(s.page, crate::app::Page::Extensions) {
@@ -509,7 +591,7 @@ pub fn modal(s: &Hooked, k: &Kit) -> Option<El> {
         .build(k)
         .key("ext-install-repo");
     let r#ref = TextInput::new(&e.install_ref)
-        .placeholder("main")
+        .placeholder("the latest release")
         .width(Some(265.0))
         .on_edit(|s: &mut Hooked| &mut s.ext.install_ref)
         .on_submit(|s: &mut Hooked, _| s.install_step())
@@ -568,7 +650,8 @@ pub fn modal(s: &Hooked, k: &Kit) -> Option<El> {
                 .gap(14.0)
                 .child(text("Install an extension").font(k.ty.body_medium).color(k.c.text_base))
                 .child(field(k, "Git repository", repo))
-                .child(row().w_full().gap(10.0).child(field(k, "Branch or tag", r#ref)).child(field(k, "Folder in the repository", path)))
+                .child(row().w_full().gap(10.0).child(field(k, "Version: a tag or a branch", r#ref)).child(field(k, "Folder in the repository", path)))
+                .children(versions_row(s, k))
                 .children(preview.map(|p| preview_card(k, p)))
                 .children(e.install_error.as_ref().map(|x| small(k, format!("✗ {x}"), k.c.danger.fg)))
                 .child(warning),
@@ -580,7 +663,7 @@ pub fn modal(s: &Hooked, k: &Kit) -> Option<El> {
                 .py(12.0)
                 .gap(8.0)
                 .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak)
-                .child(small(k, if preview.is_some() { "" } else { "Check reads the repository and shows what it adds, before anything is installed." }, k.c.text_faint).grow(1.0).min_w(0.0))
+                .child(small(k, if preview.is_some() { "" } else { "Check lists the repository's versions and shows what the latest release adds, before anything is installed." }, k.c.text_faint).grow(1.0).min_w(0.0))
                 .child(cancel)
                 .child(go),
         );

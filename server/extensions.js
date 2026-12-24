@@ -495,6 +495,57 @@ function sourceError({ repo, ref, path: sub }) {
   return null;
 }
 
+// A tag as a version: `v1.2.3`, `1.2`, `v2.0.0-rc.1`. null for any other tag.
+function versionOf(tag) {
+  const m = /^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?$/.exec(tag);
+  return m ? { nums: [Number(m[1]), Number(m[2] || 0), Number(m[3] || 0)], pre: m[4] || null } : null;
+}
+
+// Newest first: versions by number (a pre-release before its release), then the other tags by name.
+function compareTags(a, b) {
+  const va = versionOf(a);
+  const vb = versionOf(b);
+  if (va && !vb) return -1;
+  if (!va && vb) return 1;
+  if (!va && !vb) return b.localeCompare(a);
+  for (let i = 0; i < 3; i++) if (va.nums[i] !== vb.nums[i]) return vb.nums[i] - va.nums[i];
+  if (!va.pre !== !vb.pre) return va.pre ? 1 : -1;
+  return String(vb.pre || '').localeCompare(String(va.pre || ''), undefined, { numeric: true });
+}
+
+// `git ls-remote` lines → { name: commit } for one ref prefix. A peeled tag (`^{}`) gives the
+// commit an annotated tag points to.
+function refsOf(out, prefix) {
+  const refs = {};
+  for (const line of String(out || '').split('\n')) {
+    const [sha, ref] = line.split('\t');
+    if (!ref || !ref.startsWith(prefix) || !/^[0-9a-f]{40,64}$/.test(sha)) continue;
+    const peeled = ref.endsWith('^{}');
+    const name = ref.slice(prefix.length, peeled ? -3 : undefined);
+    if (peeled || !refs[name]) refs[name] = sha;
+  }
+  return refs;
+}
+
+// The versions a git repository offers, without cloning it: its tags (newest version first), its
+// branches and its default branch. `latest` is the newest tag that is a release (no `-rc`…), else null.
+async function listVersions(repo) {
+  const error = sourceError({ repo, ref: 'main', path: '.' });
+  if (error) throw new Error(error);
+  const [head, refs] = await Promise.all([
+    runGit(['ls-remote', '--symref', '--', repo, 'HEAD']).catch(() => ''),
+    runGit(['ls-remote', '--tags', '--heads', '--', repo]),
+  ]);
+  const defaultBranch = (/^ref: refs\/heads\/(\S+)\tHEAD$/m.exec(head) || [])[1] || null;
+  const tags = Object.entries(refsOf(refs, 'refs/tags/')).sort((a, b) => compareTags(a[0], b[0])).slice(0, 50)
+    .map(([name, commit]) => ({ name, commit, prerelease: !!versionOf(name)?.pre, version: !!versionOf(name) }));
+  const branches = Object.entries(refsOf(refs, 'refs/heads/'))
+    .sort((a, b) => (a[0] === defaultBranch ? -1 : b[0] === defaultBranch ? 1 : a[0].localeCompare(b[0]))).slice(0, 50)
+    .map(([name, commit]) => ({ name, commit }));
+  const latest = tags.find((t) => t.version && !t.prerelease)?.name || null;
+  return { repo, defaultBranch, latest, tags, branches };
+}
+
 // Fetches an extension from git, places it in the installed root and loads it, with no restart.
 // Same steps as the launcher (desktop/launcher/src/runner.rs): clone the ref, check the manifest,
 // stage `<id>.next` with its `.origin.json`, swap it with the live folder, reload. A version that
@@ -874,7 +925,7 @@ function extensionToolsOn(id, settings = readSettings()) {
 
 export {
   matchRoute,
-  bootExtensions, extensionsBooting, extensionsReady, extensionsAfterResume, reloadExtension, installExtension, applyExtensionSettings, listExtensions, extensionEnabled,
+  bootExtensions, extensionsBooting, extensionsReady, extensionsAfterResume, reloadExtension, installExtension, listVersions, applyExtensionSettings, listExtensions, extensionEnabled,
   enabledExtensionIds, extensionAvailability, extensionToolFiles, sessionToolFiles, sessionInstructions, reservedTags, suggestSessionTags, extensionLabel, dispatchExtensionRoute, callExtensionRoute, extensionOffResponse,
   getExtensionSettings, saveExtensionSettings, extensionToolsOn, setExtensionsNotifier, emitExtensionEvent,
 };
