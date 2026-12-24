@@ -3,7 +3,9 @@
 // The latest build is whatever the rolling `edge` pre-release says (its manifest.json, built from
 // every merge to main), and the builds kept for good are listed in its index.json. The service reads
 // both once an hour and relays them, together with the build the service itself runs, so that an app
-// can warn when the service is behind the build it offers.
+// can warn when the service is behind the build it offers. The mobile apps live in their own
+// repositories, with their own `edge` pre-release and build numbers: their builds are relayed under
+// `apps.android` and `apps.ios`.
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
@@ -25,11 +27,21 @@ const HEX64 = /^[0-9a-f]{64}$/;
 
 // Pinned on globalThis, like the other registries: Vite re-executes this module on a back-end change.
 const CACHE = Symbol.for('hooked.updates.cache');
-const cache = () => (globalThis[CACHE] ??= { latest: null, releases: [], error: null, checkedAt: null, fetchedAt: 0, attemptAt: 0, inflight: null, server: undefined });
+const cache = () => (globalThis[CACHE] ??= { latest: null, releases: [], apps: {}, error: null, checkedAt: null, fetchedAt: 0, attemptAt: 0, inflight: null, server: undefined });
 
 export function updatesRepo() {
   const repo = process.env.HOOKED_UPDATES_REPO || 'hookedlabs/hooked';
   return /^[\w.-]+\/[\w.-]+$/.test(repo) ? repo : 'hookedlabs/hooked';
+}
+
+const repoOr = (value, fallback) => (/^[\w.-]+\/[\w.-]+$/.test(value || '') ? value : fallback);
+
+/** The repository of each mobile app, whose `edge` pre-release holds its builds. */
+export function appRepos() {
+  return {
+    android: repoOr(process.env.HOOKED_ANDROID_REPO, 'hookedlabs/hooked-android'),
+    ios: repoOr(process.env.HOOKED_IOS_REPO, 'hookedlabs/hooked-ios'),
+  };
 }
 
 const downloadBase = (repo, tag = 'edge') => `https://github.com/${repo}/releases/download/${tag}/`;
@@ -206,10 +218,11 @@ export async function updatesInfo({ refresh = false, fetchImpl = fetch, now = Da
     server: c.server,
     serverBehind: isServerBehind(c.server, c.latest),
     releases: c.releases,
+    apps: c.apps,
     checkedAt: c.checkedAt,
     error: c.error,
   });
-  if (process.env.HOOKED_NO_UPDATE_CHECK === '1') return { ...answer(), latest: null, serverBehind: null, releases: [] };
+  if (process.env.HOOKED_NO_UPDATE_CHECK === '1') return { ...answer(), latest: null, serverBehind: null, releases: [], apps: {} };
 
   const t = now();
   const fresh = c.latest && t - c.fetchedAt < TTL_MS;
@@ -219,7 +232,17 @@ export async function updatesInfo({ refresh = false, fetchImpl = fetch, now = Da
 
   if (!c.inflight) {
     const repo = updatesRepo();
-    c.inflight = Promise.all([fetchManifest(fetchImpl, repo), fetchIndex(fetchImpl, repo)])
+    // An app's failure only costs that app (its last good answer is kept, with the reason).
+    const apps = Promise.all(Object.entries(appRepos()).map(async ([key, appRepo]) => {
+      const prev = c.apps[key] || { latest: null, releases: [], error: null };
+      try {
+        const [latest, releases] = await Promise.all([fetchManifest(fetchImpl, appRepo), fetchIndex(fetchImpl, appRepo)]);
+        return [key, { latest, releases: releases || prev.releases, error: null }];
+      } catch (e) {
+        return [key, { ...prev, error: e && e.message ? e.message : String(e) }];
+      }
+    })).then((list) => { c.apps = Object.fromEntries(list); });
+    c.inflight = Promise.all([fetchManifest(fetchImpl, repo), fetchIndex(fetchImpl, repo), apps])
       .then(([latest, releases]) => { c.latest = latest; if (releases) c.releases = releases; c.error = null; c.fetchedAt = t; })
       .catch((e) => { c.error = e && e.message ? e.message : String(e); })
       .finally(() => { c.attemptAt = t; c.checkedAt = Math.floor(t / 1000); c.inflight = null; });

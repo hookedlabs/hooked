@@ -1,8 +1,11 @@
 # Pre-releases and updates
 
-Every merge to `main` is built for every platform and published to a rolling GitHub pre-release,
-`edge` (`.github/workflows/prerelease.yml`). The hooked service reads what that release says is the
-latest build and relays it to the apps, which offer an update when they are behind.
+Every merge to `main` is built for every desktop platform and published to a rolling GitHub
+pre-release, `edge` (`.github/workflows/prerelease.yml`). The Android and iOS apps live in their own
+repositories, [hookedlabs/hooked-android](https://github.com/hookedlabs/hooked-android) and
+[hookedlabs/hooked-ios](https://github.com/hookedlabs/hooked-ios), which publish their own `edge`
+pre-release in the same shape. The hooked service reads what these releases say is the latest build
+and relays it to the apps, which offer an update when they are behind.
 
 ## The pre-release
 
@@ -14,8 +17,13 @@ so a download link never changes:
 | `macos-arm64` | `hooked-desktop-macos-arm64.zip` | `hooked.app`, signed ad hoc. No Intel build. |
 | `windows-x64` | `hooked-desktop-windows-x64.exe` | The bare exe. |
 | `linux-x64` | `hooked-desktop-linux-x64.tar.gz` | The `hooked-rune` binary. |
-| `android` | `hooked-android.apk` | Signed with the pre-release key (a secret of the repository), so it installs over the previous one. |
-| `ios` | `hooked-ios-unsigned.ipa` | Unsigned: it has to be signed on install (AltStore, SideStore, Sideloadly, ios-keepalive). The app cannot install it itself. |
+
+The mobile repositories publish one asset each, under the same keys:
+
+| Platform key | Repository | Asset | Notes |
+|---|---|---|---|
+| `android` | hookedlabs/hooked-android | `hooked-android.apk` | Signed with the pre-release key (a secret of that repository), so it installs over the previous one. |
+| `ios` | hookedlabs/hooked-ios | `hooked-ios-unsigned.ipa` | Unsigned: it has to be signed on install (AltStore, SideStore, Sideloadly, ios-keepalive). The app cannot install it itself. |
 
 Every build is also kept as its own release, `build-<N>` (`N` is the build number below), with the
 same assets and `SHA256SUMS`, and is never modified: that is what lets an app go back to a given
@@ -31,14 +39,16 @@ Next to the assets, `edge` holds `SHA256SUMS`, `manifest.json` (the latest build
   "builtAt": 1764530000,
   "date": "2026-11-30",
   "assets": {
-    "android": { "name": "hooked-android.apk", "url": "https://github.com/hookedlabs/hooked/releases/download/edge/hooked-android.apk", "sha256": "…", "size": 12345678 }
+    "linux-x64": { "name": "hooked-desktop-linux-x64.tar.gz", "url": "https://github.com/hookedlabs/hooked/releases/download/edge/hooked-desktop-linux-x64.tar.gz", "sha256": "…", "size": 12345678 }
   }
 }
 ```
 
 - `build` is the commit count (`git rev-list --count HEAD`) plus the number in `build-offset`, the
-  commits squashed when hooked moved to hookedlabs. It is the Android `versionCode` and the
-  iOS `CFBundleVersion` of a pre-release build, so it only ever grows along `main`.
+  commits squashed when hooked moved to hookedlabs, so it only ever grows along `main`. Each
+  mobile repository counts its own: its commit count plus its own `build-offset`, the Android
+  `versionCode` or the iOS `CFBundleVersion`. That offset starts above the last build made while the
+  apps lived here.
 - `builtAt` is the commit time in Unix seconds, what the desktop app compares
   (`HOOKED_BUILD_TIME`). `commit` is the short hash (7 characters).
 - `assets` only holds the platforms that were built.
@@ -76,6 +86,10 @@ seconds) and answers, for any client:
       "releaseUrl": "https://github.com/hookedlabs/hooked/releases/tag/build-1234",
       "assets": { "android": { "name": "…", "url": "https://github.com/…/releases/download/build-1234/…", "sha256": "…", "size": 1 } } }
   ],
+  "apps": {
+    "android": { "latest": { "commit": "a1b2c3d", "build": 1725, "…": "…" }, "releases": [], "error": null },
+    "ios": { "latest": null, "releases": [], "error": "GitHub answered 404" }
+  },
   "checkedAt": 1764530100,
   "error": null
 }
@@ -93,8 +107,12 @@ seconds) and answers, for any client:
 - `releases` is the kept builds, newest first (`[]` when the index is missing, unreadable or the check
   is off). It comes from `index.json`, whose failure never costs `latest`. An entry's assets are kept
   only when they are downloads of that entry's own release in this repository.
-- `HOOKED_UPDATES_REPO` (default `hookedlabs/hooked`) names the repository; `HOOKED_NO_UPDATE_CHECK=1`
-  stops the service from calling GitHub (`latest` stays `null`).
+- `apps.android` and `apps.ios` are the same `latest`, `releases` and `error`, read from each app's
+  repository. A failure costs only that app, which keeps its last good answer. `serverBehind` still
+  compares the service with this repository's `latest`.
+- `HOOKED_UPDATES_REPO` (default `hookedlabs/hooked`) names the repository, `HOOKED_ANDROID_REPO` and
+  `HOOKED_IOS_REPO` (defaults `hookedlabs/hooked-android`, `hookedlabs/hooked-ios`) the apps' ones.
+  `HOOKED_NO_UPDATE_CHECK=1` stops the service from calling GitHub (`latest` stays `null`).
 
 ## What an app does
 
@@ -102,7 +120,9 @@ An app asks its own service, never GitHub's API: `GET /api/updates` a few second
 every 6 hours, and on a "Check now". It fetches a download from GitHub only (`https://github.com/`
 followed by `/releases/download/`), and refuses any other URL the answer may contain.
 
-- **Is there an update?** When `latest.assets[<platform>]` exists and the app is behind:
+- **Is there an update?** A mobile app reads `apps.<platform>` (`android`, `ios`), and the top level
+  when the service is older than the split and has no `apps`. When `latest.assets[<platform>]`
+  exists and the app is behind:
   - desktop: `latest.builtAt` is later than the app's own `HOOKED_BUILD_TIME` **and** `latest.commit`
     differs from the app's commit (a build never offers a downgrade);
   - Android: `latest.build` is greater than the app's `versionCode`;
@@ -191,8 +211,8 @@ offer never does (it only moves forward):
 
 ## The Android key
 
-An Android update only installs when it is signed with the key of the installed app. The workflow
-signs with a keystore it reads from two secrets of the repository, `ANDROID_KEYSTORE_BASE64` (the
+An Android update only installs when it is signed with the key of the installed app. The workflow of
+hookedlabs/hooked-android signs with a keystore it reads from two secrets of that repository, `ANDROID_KEYSTORE_BASE64` (the
 PKCS12 keystore, base64) and `ANDROID_KEYSTORE_PASSWORD` (key alias `hooked`, same password for the
 key). Without them the build still works but is signed with a throwaway key, and says so in a
 warning. The keystore is never committed: put it in the secrets, keep a copy elsewhere, since

@@ -10,12 +10,11 @@ so the code of a build reaches the internet and nothing else.
 - **Only `prerelease.yml`** (a merge to `main`, or a manual run) uses the runners, and only when the
   repository variable `HOOKED_MACOS_RUNNER` is set. Unset, everything stays on GitHub's runners:
   clearing the variable is the way back, no commit needed.
-- **Pull requests never do.** `ci.yml` does not pass a runner, so `build-ios.yml` and
-  `build-desktop.yml` keep their `macos-latest` default there. The repository is public: a pull
+- **Pull requests never do.** `ci.yml` does not pass a runner, so `build-desktop.yml` keeps its
+  `macos-latest` default there (hookedlabs/hooked-ios follows the same rule for its IPA). The repository is public: a pull
   request, a fork's or a dependency bot's, runs whatever its author wrote (`build.rs`, install
   scripts, a changed workflow). That must not happen on a Mac that is on someone's LAN.
-- Android, Windows, Linux and the publish job stay on GitHub's runners: the signing key (a repository
-  secret) is only used there.
+- Windows, Linux and the publish job stay on GitHub's runners.
 
 ## Why a VM
 

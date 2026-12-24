@@ -133,10 +133,15 @@ fn asset_of(a: &Value) -> Option<(String, String)> {
 pub fn parse_downloads(updates: &Value, clients: Option<&Value>) -> Vec<Download> {
     let mut out = Vec::new();
     for (platform, _) in DOWNLOAD_PLATFORMS {
-        if let Some((url, sha)) = asset_of(&updates["latest"]["assets"][platform])
+        // The mobile apps have their own repositories and builds, relayed under `apps.<platform>`.
+        let src = match &updates["apps"][platform] {
+            app if app.is_object() => app,
+            _ => updates,
+        };
+        if let Some((url, sha)) = asset_of(&src["latest"]["assets"][platform])
             && is_github_download(&url)
         {
-            let l = &updates["latest"];
+            let l = &src["latest"];
             out.push(Download {
                 platform,
                 source: Source::Github,
@@ -150,7 +155,7 @@ pub fn parse_downloads(updates: &Value, clients: Option<&Value>) -> Vec<Download
                 sha256: sha,
             });
         }
-        for r in updates["releases"].as_array().into_iter().flatten() {
+        for r in src["releases"].as_array().into_iter().flatten() {
             let (Some(tag), Some((url, sha))) =
                 (r["tag"].as_str(), asset_of(&r["assets"][platform]))
             else {
@@ -1219,6 +1224,24 @@ mod tests {
         assert!(keys("ios", Source::Github).is_empty());
         assert_eq!(keys("windows-x64", Source::Service), ["svc:def5678-dirty", "svc:abc1234"]);
         assert!(d.iter().find(|x| x.key == "svc:abc1234").unwrap().href().ends_with("&id=abc1234"));
+    }
+
+    #[test]
+    fn mobile_downloads_come_from_their_own_repositories() {
+        let updates = json!({
+            "latest": { "commit": "aaaaaaa", "date": "2026-12-01", "assets": {
+                "android": { "url": "https://github.com/hookedlabs/hooked/releases/download/build-9/a.apk", "sha256": "ab".repeat(32) } } },
+            "releases": [],
+            "apps": { "android": {
+                "latest": { "commit": "ccccccc", "date": "2026-12-25", "assets": {
+                    "android": { "url": "https://github.com/hookedlabs/hooked-android/releases/download/build-1725/hooked-android.apk", "sha256": "ef".repeat(32) } } },
+                "releases": [ { "tag": "build-1724", "build": 1724, "commit": "ddddddd", "date": "2026-12-24", "assets": {
+                    "android": { "url": "https://github.com/hookedlabs/hooked-android/releases/download/build-1724/hooked-android.apk", "sha256": "ef".repeat(32) } } } ] } }
+        });
+        let d = parse_downloads(&updates, None);
+        let android: Vec<&str> = d.iter().filter(|x| x.platform == "android").map(|x| x.key.as_str()).collect();
+        assert_eq!(android, ["gh:latest", "gh:build-1724"]);
+        assert!(d[0].url.contains("/hooked-android/"));
     }
 
     fn local_answer() -> Value {
