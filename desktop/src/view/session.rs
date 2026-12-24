@@ -2366,7 +2366,9 @@ fn tool_chip(s: &Hooked, session: &str, t: &Tool, k: &Kit, key: String) -> El {
         .border(1.0, k.c.border_weak)
         .fill(k.c.layer_01)
         .child(head);
-    if crate::querywin::is_query_tool(&t.name)
+    // An ACP tool's name is its kind (`other`): its title (`detail`) carries the real name.
+    if (crate::querywin::is_query_tool(&t.name)
+        || t.detail.as_deref().is_some_and(crate::querywin::is_query_tool))
         && s.extension_on("grafana")
         && let Some(tid) = t.id.clone().filter(|_| t.result.is_some())
     {

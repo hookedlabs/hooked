@@ -333,7 +333,7 @@ function journalConversation(file) {
       a.tools.push(tool);
       // An ACP tool's `name` is its kind (`other`, `execute`…): the agent's title carries the real name.
       const show = toolShowWork(m.title, input, read.header.cwd || null) || toolShowWork(tool.name, input, read.header.cwd || null);
-      a.parts.push({ type: 'tool', tool, diff: tool.diff, result: tool.result, show, quest: toolSideQuest(tool.name, input, null) });
+      a.parts.push({ type: 'tool', tool, diff: tool.diff, result: tool.result, show, quest: toolSideQuest(m.title, input, null) || toolSideQuest(tool.name, input, null) });
     } else if (r.t === 'error' || r.t === 'notice') {
       // The raw text stays in the journal; the conversation gets one plain line (cf. turnErrors.js).
       const a = assistant(r.ts);
@@ -474,11 +474,12 @@ function journalFileOps(file) {
   return byFile;
 }
 
-// One tool call as recorded: { name, input, result }, or null.
+// One tool call as recorded: { name, title, input, result }, or null. An ACP `name` is a kind
+// (`other`, `execute`): the agent's `title` carries the real name (`mcp_hooked.show_query`).
 function journalToolCall(file, toolId) {
   const read = readJournal(file);
   const m = read ? mergedTools(read.records).get(toolId) : null;
-  return m ? { name: m.name || 'tool', input: m.input && typeof m.input === 'object' ? m.input : {}, result: m.output != null ? String(m.output) : null } : null;
+  return m ? { name: m.name || 'tool', title: m.title || null, input: m.input && typeof m.input === 'object' ? m.input : {}, result: m.output != null ? String(m.output) : null } : null;
 }
 
 const msBetween = (a, b) => { const x = Date.parse(a || ''), y = Date.parse(b || ''); return Number.isFinite(x) && Number.isFinite(y) ? Math.max(0, y - x) : null; };

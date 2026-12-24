@@ -385,7 +385,7 @@ impl Hooked {
             Page::Memory => pd.memory = api::get("/api/memory").ok(),
             Page::GitHub => pd.github = api::get("/api/github").ok(),
             Page::Skills => {
-                pd.skills = api::get("/api/skills")
+                pd.skills = api::get("/api/skills?provider=all")
                     .ok()
                     .and_then(|v| v.as_array().cloned());
                 if let Some(id) = pd
@@ -395,7 +395,8 @@ impl Hooked {
                     .and_then(|x| x["id"].as_str())
                     .map(str::to_string)
                 {
-                    pd.skill = api::get(&format!("/api/skills?id={}", urlenc(&id))).ok();
+                    pd.skill =
+                        api::get(&format!("/api/skills?provider=all&id={}", urlenc(&id))).ok();
                     pd.skill_open = Some(id);
                 }
             }
@@ -517,7 +518,7 @@ impl Hooked {
                     move || {
                         let q: Vec<String> =
                             cwds.iter().map(|c| format!("cwd={}", urlenc(c))).collect();
-                        api::get(&format!("/api/skills?{}", q.join("&")))
+                        api::get(&format!("/api/skills?provider=all&{}", q.join("&")))
                     },
                     |s, r, _| match r {
                         Ok(v) => s.pages.skills = Some(v.as_array().cloned().unwrap_or_default()),
@@ -862,7 +863,7 @@ impl Hooked {
         self.pages.skill_open = Some(id.clone());
         self.pages.skill = None;
         self.spawn(
-            move || api::get(&format!("/api/skills?id={}", urlenc(&id))),
+            move || api::get(&format!("/api/skills?provider=all&id={}", urlenc(&id))),
             |s, r, _| match r {
                 Ok(v) => s.pages.skill = Some(v),
                 Err(e) => s.flash(format!("✗ Skill: {e}"), true),

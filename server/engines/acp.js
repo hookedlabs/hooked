@@ -31,6 +31,7 @@ import { blankSummary } from '../transcript.js';
 import { IMAGES_DIR } from '../images.js';
 import { UPLOADS_DIR, uploadContentType } from '../uploads.js';
 import { toolSignature } from '../../src/lib/loopGuard.js';
+import { hookedTool } from '../util.js';
 import { suggestFollowup, followupsOn } from '../followup.js';
 import {
   openJournal, journalFile, journalRoot, scanJournal, journalConversation, journalTrace, journalToolDetail,
@@ -307,7 +308,9 @@ function handleAgentRequest(st, client, reqId, method, params) {
       answer(resp);
       if (st._emit) st._emit();
     };
-    if (st.autoApprove) { answer({ behavior: 'allow' }); return ACP_DEFER; }
+    // hooked's request_pr_approval is its own approval card: asking to allow it first would ask twice
+    // (Claude allows it in agent.js, pi allows every hooked tool).
+    if (st.autoApprove || hookedTool(toolName) === 'request_pr_approval') { answer({ behavior: 'allow' }); return ACP_DEFER; }
     st.pendingAsk = ask;
     st.sdkState = 'requires_action';
     st.busy = false;

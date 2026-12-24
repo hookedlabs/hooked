@@ -3264,7 +3264,7 @@ impl Hooked {
 
     /// Whether a session lens can be shown: Trace and Artifacts belong to their extensions.
     pub fn lens_on(&self, lens: Lens) -> bool {
-        lens_extension(lens).is_none_or(|id| self.extension_on(id))
+        lens_extension(lens).is_none_or(|id| self.extension_on(id) && self.ext_capable(id))
     }
 
     /// Whether the palette and the shortcuts offer `page`: on, Memory only while something uses
@@ -3273,7 +3273,8 @@ impl Hooked {
         self.page_on(page)
             && match page {
                 Page::Memory => self.providers.claude_account(),
-                _ => true,
+                Page::Ext(id) => self.ext_capable(id),
+                _ => crate::extensions::page_extension(page).is_none_or(|id| self.ext_capable(id)),
             }
     }
 

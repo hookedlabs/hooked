@@ -109,7 +109,11 @@ struct UserBubble: View {
 }
 
 /// Tools that hand the turn back to the user: never folded, and the text before them stays bright.
-private let handoffTools: Set<String> = ["AskUserQuestion", "ExitPlanMode", "mcp__hooked__request_pr_approval"]
+private let handoffTools: Set<String> = [
+    "AskUserQuestion", "ExitPlanMode",
+    // hooked's PR approval under each engine's name: Claude, pi, ACP agents.
+    "mcp__hooked__request_pr_approval", "hooked_request_pr_approval", "mcp_hooked.request_pr_approval",
+]
 
 private enum TurnBlock {
     case text(String, final: Bool)

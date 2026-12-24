@@ -57,6 +57,9 @@ pub struct ExtInfo {
     pub update: Option<Value>,
     /// The count it shows next to its page (`ctx.setBadge`), while it runs.
     pub badge: Option<Value>,
+    /// The provider capability it needs (`account`, `artifacts`…): hidden while no enabled
+    /// provider has it.
+    pub requires_capability: Option<String>,
 }
 
 impl ExtInfo {
@@ -456,6 +459,13 @@ impl SettingsForm {
 impl Hooked {
     pub fn ext_info(&self, id: &str) -> Option<&ExtInfo> {
         self.ext.list.iter().find(|e| e.id == id)
+    }
+
+    /// Whether an enabled provider can serve extension `id` (its `requiresCapability`).
+    pub fn ext_capable(&self, id: &str) -> bool {
+        self.ext_info(id)
+            .and_then(|e| e.requires_capability.as_deref())
+            .is_none_or(|cap| self.providers.any_can(cap))
     }
 
     /// The count next to a page in the navigation: an extension's badge.

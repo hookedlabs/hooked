@@ -104,10 +104,12 @@ pub fn fence_info(markdown: &str, code: &str) -> Option<String> {
     None
 }
 
+/// A Grafana query of a session: the gateway's tools, or hooked's show_query under any engine's
+/// name (`mcp__hooked__` Claude, `hooked_` pi, `mcp_hooked.` / `mcp_hooked_` ACP agents).
 pub fn is_query_tool(name: &str) -> bool {
     name.ends_with("__grafana_query_prometheus")
         || name.ends_with("__grafana_query_loki")
-        || name == "mcp__hooked__show_query"
+        || crate::api::hooked_tool(name) == Some("show_query")
 }
 
 impl Hooked {

@@ -1185,7 +1185,7 @@ pub fn thread_instructions(session: &str) -> String {
     format!(
         "Reply in the thread with the hooked MCP tool mcp__hooked__reply_review_comment \
          (id: \"{session}\", thread_id above). Do NOT close the thread — closing is the reviewer's \
-         call, and there is no tool for it. If that MCP tool is unavailable, POST the same reply to \
+         call, and there is no tool for it. (pi names it hooked_reply_review_comment, other agents reply_review_comment of the hooked server). If that MCP tool is unavailable, POST the same reply to \
          the local hooked API instead: curl -sS -X POST {api} -H 'content-type: application/json' \
          -d '{{\"id\":\"{session}\",\"action\":\"reply\",\"threadId\":\"<thread_id>\",\"text\":\"<your reply>\",\"author\":\"claude\"}}'. \
          Keep your chat answer to a one-line summary — the details belong in the thread."
@@ -1240,7 +1240,7 @@ pub fn review_request_prompt(
          style nits. Do NOT change any code: this is a review, fixes come once I answer in the threads.\n\n\
          Report EACH finding as its own inline thread with the hooked MCP tool \
          mcp__hooked__add_review_comment (id: \"{session}\", file: absolute path, line / end_line: \
-         {lines}; text: what is wrong, why it matters and the fix you suggest, in Markdown). If that MCP \
+         {lines}; text: what is wrong, why it matters and the fix you suggest, in Markdown). (pi names it hooked_add_review_comment, other agents add_review_comment of the hooked server). If that MCP \
          tool is unavailable, POST each finding to the local hooked API instead: curl -sS -X POST {api} \
          -H 'content-type: application/json' -d '{{\"id\":\"{session}\",\"action\":\"claude-comment\",\
          \"file\":\"<path>\",\"start\":<line>,\"end\":<end_line>,\"text\":\"<finding>\"}}'. \

@@ -811,6 +811,15 @@ impl Providers {
         self.list.iter().any(|p| p.id == id && p.enabled)
     }
 
+    /// Whether an enabled provider has capability `cap`: what an extension's `requiresCapability`
+    /// asks for (`account` is the Claude account, see claude_account).
+    pub fn any_can(&self, cap: &str) -> bool {
+        if cap == "account" {
+            return self.claude_account();
+        }
+        self.list.iter().any(|p| p.enabled && p.can(cap))
+    }
+
     /// The Claude account (5h / 7d quotas, account page, memory, 5 h window) is in use: the claude
     /// provider is enabled, or an enabled provider declares the `account` capability (Claude
     /// through pi-claude-bridge runs on the same subscription, with the claude provider off).
@@ -1042,6 +1051,16 @@ impl Tool {
             Some(v) => Some(serde_json::to_string_pretty(v).unwrap_or_default()),
         }
     }
+}
+
+/// The bare name of one of hooked's own tools under any engine's name (`mcp__hooked__x` Claude,
+/// `hooked_x` pi, `mcp_hooked.x` / `mcp_hooked_x` / `hooked.x` ACP agents), else None.
+pub fn hooked_tool(name: &str) -> Option<&str> {
+    let n = name.trim();
+    ["mcp__hooked__", "hooked_", "mcp_hooked.", "mcp_hooked_", "hooked."]
+        .iter()
+        .find_map(|p| n.strip_prefix(p))
+        .filter(|rest| !rest.is_empty())
 }
 
 /// A `suggest_session` call of the Side quests extension: an off-task finding offered as a session.
@@ -2150,6 +2169,21 @@ pub fn trace_tool(id: &str, tool: &str) -> Result<(String, String), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_hooked_tools_under_every_engine() {
+        for n in [
+            "mcp__hooked__show_query",
+            "hooked_show_query",
+            "mcp_hooked.show_query",
+            "mcp_hooked_show_query",
+        ] {
+            assert_eq!(hooked_tool(n), Some("show_query"), "{n}");
+        }
+        assert_eq!(hooked_tool("show_query"), None);
+        assert_eq!(hooked_tool("other"), None);
+        assert_eq!(hooked_tool("mcp__hooked__"), None);
+    }
 
     /// A one-request HTTP server on a free local port: answers `response`, hands back the request
     /// head it got.

@@ -24,7 +24,7 @@ sealed interface QueryRequest {
 val QUERY_REFRESH = listOf(0 to "Off", 10 to "10s", 30 to "30s", 60 to "1m", 300 to "5m")
 
 fun isQueryTool(name: String) =
-    name.endsWith("__grafana_query_prometheus") || name.endsWith("__grafana_query_loki") || name == "mcp__hooked__show_query"
+    name.endsWith("__grafana_query_prometheus") || name.endsWith("__grafana_query_loki") || Regex("^(mcp__hooked__|hooked_|mcp_hooked[._]|hooked[.])show_query$").matches(name.trim())
 
 /** Claude's absolute range becomes a range of the same length ending now, so a refresh slides it. */
 fun liveSpec(tool: String, input: JsonObject): JsonObject {
