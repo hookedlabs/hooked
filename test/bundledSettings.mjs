@@ -4,13 +4,26 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const ROOT = path.join(import.meta.dirname, '..', 'extensions');
+const BUNDLED = path.join(import.meta.dirname, '..', 'extensions');
+// Extensions that left the bundle for a repository of their own after the fixtures were captured
+// (pr-gate: hookedlabs/hooked-ext-pr-gate), kept here at the version that moved: tests that replay
+// those fixtures install them, as a user installs them from the store.
+export const MOVED = path.join(import.meta.dirname, 'fixtures', 'moved-extensions');
+
+/** Copies the moved extensions into an installed root (HOOKED_EXTENSIONS_DIR), before a boot. */
+export function installMoved(root) {
+  for (const id of fs.readdirSync(MOVED)) fs.cpSync(path.join(MOVED, id), path.join(root, id), { recursive: true });
+}
 
 export async function registerBundledSettings() {
   const { registerExtensionSettings } = await import('../server/settings.js');
   const { settingsSchemaError } = await import('../server/settingsSchema.js');
-  const ids = fs.readdirSync(ROOT).filter((id) => fs.existsSync(path.join(ROOT, id, 'extension.json'))).sort();
-  for (const id of ids) {
+  const dirs = [BUNDLED, MOVED].flatMap((root) => fs.readdirSync(root).map((id) => [id, path.join(root, id)]))
+    .filter(([, dir]) => fs.existsSync(path.join(dir, 'extension.json')))
+    .sort((a, b) => a[0].localeCompare(b[0]));
+  const ids = dirs.map(([id]) => id);
+  for (const [id, ROOT_DIR] of dirs) {
+    const ROOT = path.dirname(ROOT_DIR);
     const m = JSON.parse(fs.readFileSync(path.join(ROOT, id, 'extension.json'), 'utf8'));
     const file = path.join(ROOT, id, 'settings.json');
     const spec = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};

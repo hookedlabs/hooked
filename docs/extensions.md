@@ -21,7 +21,6 @@ one needs no rebuild and no restart, so no driven session is cut.
 | Grafana views | `extensions/grafana` | full contract | `show_query`, and View on a Grafana tool call or a promql/logql block: a live chart window (off by default) |
 | Show your work | `extensions/show-work` | full contract | `show_image`, `show_video`, `show_audio` (while `showWork` is on) |
 | Panels | `extensions/panels` | full contract | `show_panel`: JavaScript panels in the desktop app (while the `showPanels` flag is on) |
-| PR approval gate | `extensions/pr-gate` | full contract | The `request_pr_approval` tool and its instructions; the wait stays in the core (below) (off by default) |
 | Auto-tags | `extensions/auto-tags` | full contract | Tags new sessions from their content; Suggest in Edit tags |
 | 5-hour window | `extensions/warmup` | full contract | Opens Claude's 5 h window before you start, keeps one open: tick, settings section |
 | Remote control | `extensions/remote-control` | full contract | `claude remote-control` daemons per project: reconcile, settings section |
@@ -39,6 +38,12 @@ one needs no rebuild and no restart, so no driven session is cut.
 
 Everything else is the core: see "What stays in the core" below. Each extension's README holds its
 own rules and traps.
+
+In their own repositories, installed from the store: incident.io
+(hookedlabs/hooked-ext-incident-io), the PR approval gate (hookedlabs/hooked-ext-pr-gate: the
+`request_pr_approval` tool and its instructions; the wait stays in the core, below) and Universal
+Artifacts (hookedlabs/hooked-ext-universal-artifacts; its session lens is native code of the
+desktop app, shown while the extension with that id is on).
 
 ## Where they live
 
@@ -314,7 +319,7 @@ One feature of an extension keeps its routes in the core instead of forwarding:
 tool. It holds the session's pending-ask slot in the agent registry (`server/prApprovals.js`), like a
 permission or a question, and shows as the core's `PrApproval` card and the desktop app's PR window;
 the contract gives an extension no access to that slot, and a forward would lose the request's
-abort signal (the tool call going away). The routes answer 404 `extension_off` while `pr-gate` is
+abort signal (the tool call going away). The routes answer 404 `extension_off` while `pr-gate` is not installed or
 off (`extensionOffResponse`), and the tool and instructions are the extension's.
 
 ## How it runs (`server/extensions.js`)

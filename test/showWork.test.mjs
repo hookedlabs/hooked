@@ -83,12 +83,12 @@ describe('MCP show tools and instructions (extensions show-work, pr-gate)', () =
     expect(rpc('tools/list', {}).tools.map((t) => t.name)).not.toContain('show_image');
   });
   it('appends the instructions hooked passes (the PR approval gate), and nothing else', async () => {
-    const { PR_GATE_INSTRUCTIONS } = await import('../extensions/pr-gate/server/index.js');
+    const { PR_GATE_INSTRUCTIONS } = await import('./fixtures/moved-extensions/pr-gate/server/index.js');
     expect(rpc('initialize', { HOOKED_EXTENSION_INSTRUCTIONS: PR_GATE_INSTRUCTIONS }).instructions).toContain('request_pr_approval');
     expect(rpc('initialize', {}).instructions).not.toContain('request_pr_approval');
   });
   it('lists request_pr_approval only when hooked passes the extension, after show_query', () => {
-    const files = [path.resolve('extensions/grafana/tools.cjs'), path.resolve('extensions/pr-gate/tools.cjs')].join(',');
+    const files = [path.resolve('extensions/grafana/tools.cjs'), path.resolve('test/fixtures/moved-extensions/pr-gate/tools.cjs')].join(',');
     const names = rpc('tools/list', { HOOKED_EXTENSION_TOOLS: files }).tools.map((t) => t.name);
     expect(names[names.indexOf('show_query') + 1]).toBe('request_pr_approval');
     expect(rpc('tools/list', {}).tools.map((t) => t.name)).not.toContain('request_pr_approval');

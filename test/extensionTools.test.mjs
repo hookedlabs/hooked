@@ -19,6 +19,9 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'hooked-ext-tools-'));
 process.env.HOOKED_DATA_DIR = TMP;
 process.env.HOOKED_EXTENSIONS_DIR = path.join(TMP, 'installed');
 delete process.env.HOOKED_BUNDLED_EXTENSIONS_DIR;
+// pr-gate left the bundle: installed from its fixture, as from the store.
+fs.mkdirSync(process.env.HOOKED_EXTENSIONS_DIR, { recursive: true });
+(await import('./bundledSettings.mjs')).installMoved(process.env.HOOKED_EXTENSIONS_DIR);
 
 const require = createRequire(import.meta.url);
 const FX = path.join(import.meta.dirname, 'fixtures', 'extension-tools');
