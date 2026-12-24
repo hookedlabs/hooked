@@ -154,7 +154,6 @@ pub fn commands(s: &Hooked) -> Vec<Cmd> {
             Page::Digest => "⌥5",
             Page::Memory => "⌥6",
             Page::GitHub => "⌥7",
-            Page::Incidents => "⌥8",
             _ => "",
         };
         let mut c = cmd(nav, icon, format!("Go to {label}"), keys, |_, _| {});
@@ -485,7 +484,6 @@ fn live_keys(s: &Hooked, hint: &str) -> String {
         "⌥5" => "go-digest",
         "⌥6" => "go-memory",
         "⌥7" => "go-github",
-        "⌥8" => "go-incidents",
         "⌘N" => "new-session",
         "⌘," => "settings",
         "⌘⇧T" => "theme-cycle",

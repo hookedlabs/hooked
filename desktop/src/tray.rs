@@ -68,8 +68,8 @@ pub fn notify(id: &str, title: &str, body: &str) {
     );
 }
 
-/// A notification that is not about a waiting session: `kind` (`session`, `gh`, `incident`, `ext`
-/// or `url`) and `target` say what a click opens.
+/// A notification that is not about a waiting session: `kind` (`session`, `gh`, `ext` or
+/// `url`) and `target` say what a click opens.
 pub fn notify_link(id: &str, title: &str, body: &str, kind: &str, target: &str) {
     journal(title, body, rune_notify::available());
     if !rune_notify::available() {
@@ -112,14 +112,6 @@ pub fn init_notifications() {
             });
         } else if let Some(url) = click.get("url").map(str::to_string) {
             h.update(move |s, tx| crate::app::open_link(s, &url, tx));
-        } else if let Some(id) = click.get("incident").map(str::to_string) {
-            h.open();
-            h.update(move |s, _| {
-                s.go(crate::app::Page::Incidents);
-                if s.inc.open.as_deref() != Some(id.as_str()) {
-                    s.peek_incident(id);
-                }
-            });
         }
     });
 }

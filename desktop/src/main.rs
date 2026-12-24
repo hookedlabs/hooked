@@ -24,8 +24,6 @@ mod ghostty;
 mod ghrun;
 mod ghwatch;
 mod hub;
-mod incidents;
-mod incmcp;
 mod knobs;
 mod lenses;
 mod logo;
@@ -213,7 +211,6 @@ fn poll(s: &mut Hooked, clock: f64, tx: &mut Tx) -> bool {
     s.poll_query(now);
     s.poll_account(now);
     s.sync_usage_profile();
-    s.poll_incidents(now);
     s.poll_gh_watch(now);
     changed |= s.poll_ext(now);
     let working = s.page == Page::Session && s.working_since.is_some();

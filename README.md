@@ -136,7 +136,7 @@ only. Every shortcut can be rebound in the settings.
 
 ### Extensions
 
-GitHub, incident.io, Cron and Flows are extensions: each can be switched off as a whole in
+GitHub, Cron and Flows are extensions: each can be switched off as a whole in
 Settings → Extensions (page, background work, settings and the tools sessions get). More can be
 installed from any git repository from the Extensions page (Install from git), with no restart. See
 [docs/extensions.md](docs/extensions.md).
@@ -144,7 +144,6 @@ installed from any git repository from the Extensions page (Install from git), w
 | Extension | What it brings |
 |---|---|
 | **GitHub** | The page above, PR watches that wake a session, PR review tags. |
-| **incident.io** | Incidents from the incident.io desktop app, and a button that starts a session on one. Shown where the app is installed. |
 | **Cron** | Scheduled sessions: a prompt launched on a five-field cron schedule. |
 | **Flows** | Pipelines of driven sessions (pilot, build, review, test, decide), walked like a CI pipeline. |
 
