@@ -119,6 +119,10 @@ const DEFAULTS = {
   // `minContextK`: only sessions whose context is at least this many thousand tokens; below it a
   // cold resume is cheap anyway, and compacting would lose the thread for nothing.
   autoCompact: { enabled: false, minContextK: 100 },
+  // Idle ACP agents (server/engines/acp.js → armIdle): minutes a session stays idle before its
+  // agent process is stopped. The session stays live and starts the agent again on the next
+  // message. 0 = never stop it.
+  acpIdleTimeoutMin: 15,
   // Prompt-cache countdown on the session sidebar rows. `display`: 'badge' = beside the elapsed
   // time, 'replace' = in its place. `windowMin`: shown only in the cache's last N minutes, 0 = always.
   sidebarCache: { display: 'badge', windowMin: 15 },
@@ -217,6 +221,9 @@ function sanitizeCore(raw) {
       ? rawAc.minContextK
       : DEFAULTS.autoCompact.minContextK,
   };
+  const acpIdleTimeoutMin = Number.isInteger(o.acpIdleTimeoutMin) && o.acpIdleTimeoutMin >= 0 && o.acpIdleTimeoutMin <= 1440
+    ? o.acpIdleTimeoutMin
+    : DEFAULTS.acpIdleTimeoutMin;
   const rawSc = o.sidebarCache && typeof o.sidebarCache === 'object' ? o.sidebarCache : {};
   const sidebarCache = {
     display: rawSc.display === 'replace' ? 'replace' : 'badge',
@@ -252,6 +259,7 @@ function sanitizeCore(raw) {
     dirProfiles,
     favoriteProjects: favProjects,
     autoCompact,
+    acpIdleTimeoutMin,
     sidebarCache,
     worktrees,
     featureFlags,

@@ -13,6 +13,8 @@ import path from 'node:path';
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'hooked-acp-'));
 process.env.HOOKED_AGENT_SESSIONS_DIR = path.join(TMP, 'journals');
+// The idle reaper has its own tests (acpIdleReaper.test.mjs): agents stay up here.
+process.env.HOOKED_ACP_IDLE_MS = '0';
 const AGENT = path.join(import.meta.dirname, 'fixtures', 'acp', 'fake-agent.cjs');
 const LOG = path.join(TMP, 'agent.log');
 const followups = vi.hoisted(() => []);

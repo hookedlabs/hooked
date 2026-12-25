@@ -201,6 +201,11 @@ add a provider or a bridge, step by step, in `docs/adding-a-provider.md`.
   `session/load` the replay is not journaled again, except for a session hooked never saw (listed
   by `session/list`): its replay becomes its journal. hooked's MCP server is injected into every ACP
   session through `session/new`'s `mcpServers`.
+- **Idle ACP agents are stopped, their sessions are not** (`armIdle` / `wake` in
+  `server/engines/acp.js`, setting `acpIdleTimeoutMin`, default 15, 0 = off). A dormant session
+  stays live and idle in the registry with `st.acp` null; the next prompt, mode or model change
+  spawns the agent and runs `session/load` again. A resume with no prompt starts dormant. Code that
+  touches `st.acp` must go through `ensureAgent(st)` or accept that it can be null.
 - **ACP capabilities, models and efforts come from the agent** (`initialize`, a throwaway session
   when nothing is cached: `.options.json` next to the journals). Never test an agent's name: Vibe's
   `_meta` and `_session/*` readings live in `server/engines/acpVibe.js` and return nothing for

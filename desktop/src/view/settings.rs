@@ -2269,6 +2269,12 @@ fn service_card(s: &Hooked, k: &Kit, v: &Value) -> El {
     let ac = &v["autoCompact"];
     let ac_on = flag(ac, "enabled");
     let min_k = ac["minContextK"].as_i64().unwrap_or(100);
+    let idle_min = v["acpIdleTimeoutMin"].as_i64().unwrap_or(15);
+    let acp_on = s
+        .providers
+        .list
+        .iter()
+        .any(|p| p.enabled && p.engine.as_deref() == Some("acp"));
     let wu = &v["warmup"];
     let wu_on = flag(wu, "enabled");
     let days: Vec<i64> = wu["days"]
@@ -2340,6 +2346,23 @@ fn service_card(s: &Hooked, k: &Kit, v: &Value) -> El {
                     .collect(),
             ),
         ))
+        .children(acp_on.then(|| {
+            line(
+                k,
+                "Stop idle ACP agents",
+                "Stops the agent process of an ACP session left idle this long. The session stays open and starts the agent again on the next message.",
+                chips(
+                    [0i64, 5, 15, 30, 60]
+                        .into_iter()
+                        .map(|n| {
+                            chip(k, format!("acp-idle-{n}"), if n == 0 { "never".into() } else { format!("{n} min") }, idle_min == n, move |s| {
+                                s.save_setting("acpIdleTimeoutMin", json!(n))
+                            })
+                        })
+                        .collect(),
+                ),
+            )
+        }))
         .children(if s.extension_on("warmup") && s.providers.claude_account() {
             // The 5 h window = the Claude account's: hidden when nothing uses that account.
             vec![line(
