@@ -1,5 +1,5 @@
-//! The native web views laid over the main window: one for the Artifacts lenses, one for the
-//! Browser lens (the `browser` extension). Rune draws on a GPU surface and has no web view of its
+//! The native web views laid over the main window: one for the Artifacts lenses, and one per
+//! session for the Browser lens (the `browser` extension), dropped once that session is archived. Rune draws on a GPU surface and has no web view of its
 //! own; a claude.ai artifact or a web page needs a real browser, and WebKit's default store keeps
 //! its cookies across launches, so signing in to a site there is done once.
 //!
@@ -24,8 +24,8 @@ pub struct PageInfo {
 
 #[cfg(target_os = "macos")]
 pub use mac::{
-    browser_back, browser_eval, browser_info, browser_navigate, browser_reload, browser_screenshot,
-    browser_sync, reload, snapshot, sync,
+    browser_back, browser_drop, browser_eval, browser_info, browser_navigate, browser_reload,
+    browser_screenshot, browser_sessions, browser_sync, reload, snapshot, sync,
 };
 
 #[cfg(not(target_os = "macos"))]
@@ -40,31 +40,43 @@ pub fn snapshot(done: impl FnOnce(Option<Vec<u8>>) + 'static) {
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn browser_sync(_frame: Option<[f32; 4]>) {}
+pub fn browser_sync(_shown: Option<(&str, [f32; 4])>) {}
 
 #[cfg(not(target_os = "macos"))]
-pub fn browser_navigate(_url: &str) {}
+pub fn browser_navigate(_session: &str, _url: &str) {}
 
 #[cfg(not(target_os = "macos"))]
-pub fn browser_back() {}
+pub fn browser_back(_session: &str) {}
 
 #[cfg(not(target_os = "macos"))]
-pub fn browser_reload() {}
+pub fn browser_reload(_session: &str) {}
 
 #[cfg(not(target_os = "macos"))]
-pub fn browser_info() -> Option<PageInfo> {
+pub fn browser_info(_session: &str) -> Option<PageInfo> {
     None
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn browser_eval(_body: &str, done: impl FnOnce(Result<String, String>) + 'static) {
+pub fn browser_eval(
+    _session: &str,
+    _body: &str,
+    done: impl FnOnce(Result<String, String>) + 'static,
+) {
     done(Err("no web view on this platform".into()))
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn browser_screenshot(done: impl FnOnce(Option<Vec<u8>>) + 'static) {
+pub fn browser_screenshot(_session: &str, done: impl FnOnce(Option<Vec<u8>>) + 'static) {
     done(None)
 }
+
+#[cfg(not(target_os = "macos"))]
+pub fn browser_sessions() -> Vec<String> {
+    Vec::new()
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn browser_drop(_session: &str) {}
 
 #[cfg(target_os = "macos")]
 mod mac {
@@ -84,7 +96,8 @@ mod mac {
     use super::PageInfo;
 
     const ARTIFACTS: &str = "artifacts";
-    const BROWSER: &str = "browser";
+    /// A browser view's key: this prefix and its session id.
+    const BROWSER: &str = "browser:";
     /// Where the browser view waits while its lens is not shown: out of the window, at its size.
     const PARKED_X: f64 = -30_000.0;
     /// The size a browser view gets before its lens was ever shown.
@@ -98,7 +111,7 @@ mod mac {
 
     thread_local! {
         // AppKit views live on the main thread, which is where Rune runs `poll` and the handlers.
-        static NATIVE: RefCell<HashMap<&'static str, Native>> = RefCell::new(HashMap::new());
+        static NATIVE: RefCell<HashMap<String, Native>> = RefCell::new(HashMap::new());
     }
 
     fn create(mtm: MainThreadMarker) -> Option<Native> {
@@ -130,7 +143,7 @@ mod mac {
     }
 
     /// The view of `slot`, made on first use; a view whose window is gone is made again.
-    fn with_view<R>(slot: &'static str, f: impl FnOnce(&mut Native) -> R) -> Option<R> {
+    fn with_view<R>(slot: &str, f: impl FnOnce(&mut Native) -> R) -> Option<R> {
         let mtm = MainThreadMarker::new()?;
         NATIVE.with_borrow_mut(|map| {
             if map.get(slot).is_some_and(|n| n.view.window().is_none()) {
@@ -138,19 +151,19 @@ mod mac {
             }
             if !map.contains_key(slot) {
                 let mut n = create(mtm)?;
-                if slot == BROWSER {
+                if slot.starts_with(BROWSER) {
                     let [w, h] = DEFAULT_SIZE;
                     place(&mut n, [PARKED_X as f32, 0.0, w, h]);
                     n.view.setHidden(false);
                 }
-                map.insert(slot, n);
+                map.insert(slot.to_string(), n);
             }
             map.get_mut(slot).map(f)
         })
     }
 
     /// The view of `slot` if it exists, without making one.
-    fn existing(slot: &'static str) -> Option<Retained<WKWebView>> {
+    fn existing(slot: &str) -> Option<Retained<WKWebView>> {
         NATIVE.with_borrow(|map| map.get(slot).map(|n| n.view.clone()))
     }
 
@@ -250,48 +263,72 @@ mod mac {
         }
     }
 
-    /// Lays the browser view over `frame`, or parks it out of the window with `None`: the page
-    /// stays loaded, at the same size, for an agent to drive.
-    pub fn browser_sync(frame: Option<[f32; 4]>) {
-        match frame {
-            Some(frame) => {
-                with_view(BROWSER, |n| place(n, frame));
+    fn browser_key(session: &str) -> String {
+        format!("{BROWSER}{session}")
+    }
+
+    /// Lays the browser view of the session `shown` over its frame, and parks every other one out
+    /// of the window: their pages stay loaded, at the same size, for an agent to drive.
+    pub fn browser_sync(shown: Option<(&str, [f32; 4])>) {
+        let shown_key = shown.map(|(id, _)| browser_key(id));
+        if let Some((id, frame)) = shown {
+            with_view(&browser_key(id), |n| place(n, frame));
+        }
+        NATIVE.with_borrow_mut(|map| {
+            for (key, n) in map.iter_mut() {
+                if key.starts_with(BROWSER)
+                    && Some(key) != shown_key.as_ref()
+                    && n.frame[0] != PARKED_X as f32
+                {
+                    release_keyboard(&n.view);
+                    let [_, y, w, h] = n.frame;
+                    place(n, [PARKED_X as f32, y, w, h]);
+                }
             }
-            None => {
-                NATIVE.with_borrow_mut(|map| {
-                    if let Some(n) = map.get_mut(BROWSER)
-                        && n.frame[0] != PARKED_X as f32
-                    {
-                        release_keyboard(&n.view);
-                        let [_, y, w, h] = n.frame;
-                        place(n, [PARKED_X as f32, y, w, h]);
-                    }
-                });
-            }
+        });
+    }
+
+    /// The sessions that have a browser view.
+    pub fn browser_sessions() -> Vec<String> {
+        NATIVE.with_borrow(|map| {
+            map.keys()
+                .filter_map(|k| k.strip_prefix(BROWSER).map(str::to_string))
+                .collect()
+        })
+    }
+
+    /// Closes the browser view of `session` and frees its page.
+    pub fn browser_drop(session: &str) {
+        let gone = NATIVE.with_borrow_mut(|map| map.remove(&browser_key(session)));
+        if let Some(n) = gone {
+            release_keyboard(&n.view);
+            // SAFETY: stops the page and takes the view out of the window, on the main thread.
+            unsafe { n.view.stopLoading() };
+            n.view.removeFromSuperview();
         }
     }
 
-    pub fn browser_navigate(url: &str) {
-        with_view(BROWSER, |n| load(&n.view, url));
+    pub fn browser_navigate(session: &str, url: &str) {
+        with_view(&browser_key(session), |n| load(&n.view, url));
     }
 
-    pub fn browser_back() {
-        if let Some(view) = existing(BROWSER) {
+    pub fn browser_back(session: &str) {
+        if let Some(view) = existing(&browser_key(session)) {
             // SAFETY: a navigation on the main thread; nothing to go back to is a no-op.
             unsafe { view.goBack() };
         }
     }
 
-    pub fn browser_reload() {
-        if let Some(view) = existing(BROWSER) {
+    pub fn browser_reload(session: &str) {
+        if let Some(view) = existing(&browser_key(session)) {
             // SAFETY: reloads the current page on the main thread.
             unsafe { view.reload() };
         }
     }
 
-    /// The browser view's page; `None` before the view exists.
-    pub fn browser_info() -> Option<PageInfo> {
-        let view = existing(BROWSER)?;
+    /// The page of the session's browser view; `None` before the view exists.
+    pub fn browser_info(session: &str) -> Option<PageInfo> {
+        let view = existing(&browser_key(session))?;
         // SAFETY: property reads on the main thread.
         unsafe {
             Some(PageInfo {
@@ -309,11 +346,15 @@ mod mac {
     /// Runs `body` as the body of an async function in the page (it may `await`), and hands what
     /// it returns to `done`: a string as is, anything else as its description. A thrown error or a
     /// rejected promise is an `Err`.
-    pub fn browser_eval(body: &str, done: impl FnOnce(Result<String, String>) + 'static) {
+    pub fn browser_eval(
+        session: &str,
+        body: &str,
+        done: impl FnOnce(Result<String, String>) + 'static,
+    ) {
         let Some(mtm) = MainThreadMarker::new() else {
             return done(Err("not on the main thread".into()));
         };
-        let Some(view) = with_view(BROWSER, |n| n.view.clone()) else {
+        let Some(view) = with_view(&browser_key(session), |n| n.view.clone()) else {
             return done(Err("the hooked window is not open".into()));
         };
         let done = Cell::new(Some(done));
@@ -348,9 +389,9 @@ mod mac {
         }
     }
 
-    /// The browser page as a PNG, at the size it has (parked or shown).
-    pub fn browser_screenshot(done: impl FnOnce(Option<Vec<u8>>) + 'static) {
-        match existing(BROWSER) {
+    /// The session's browser page as a PNG, at the size it has (parked or shown).
+    pub fn browser_screenshot(session: &str, done: impl FnOnce(Option<Vec<u8>>) + 'static) {
+        match existing(&browser_key(session)) {
             Some(view) => capture(view, done),
             None => done(None),
         }

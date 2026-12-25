@@ -15,7 +15,7 @@ pub fn view(s: &Hooked, k: &Kit) -> El {
                 .variant(IconButtonVariant::GhostMuted)
                 .label("Back")
                 .help("Go back")
-                .on_press(|_: &mut Hooked| crate::webview::browser_back())
+                .on_press(|s: &mut Hooked| s.browser_back())
                 .build(k),
         )
         .child(
@@ -23,7 +23,7 @@ pub fn view(s: &Hooked, k: &Kit) -> El {
                 .variant(IconButtonVariant::GhostMuted)
                 .label("Reload")
                 .help("Reload the page")
-                .on_press(|_: &mut Hooked| crate::webview::browser_reload())
+                .on_press(|s: &mut Hooked| s.browser_reload())
                 .build(k),
         )
         .child(

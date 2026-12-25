@@ -46,9 +46,10 @@ desktop app, shown while the extension with that id is on), Artifacts
 (hookedlabs/hooked-ext-grafana; its floating window and View chips are native code of the apps).
 Browser (hookedlabs/hooked-ext-browser) gives agents the `browser_*` tools. Its session lens is a
 native web view of the macOS desktop app (`desktop/src/browser.rs`, `desktop/src/webview.rs`): the
-extension sends each step as a `browserCommand` event on `/api/stream` (`{ id, op, url?, js? }`,
-`op` one of navigate, info, eval, back, reload, screenshot), and the app answers at
-`POST /api/browser/result`. Only a macOS app with the extension on answers.
+extension sends each step as a `browserCommand` event on `/api/stream` (`{ id, session, op, url?,
+js? }`, `op` one of navigate, info, eval, back, reload, screenshot), and the app answers at
+`POST /api/browser/result`. Each session has its own view, closed once the session is archived.
+Only a macOS app with the extension on answers.
 
 ## Where they live
 
