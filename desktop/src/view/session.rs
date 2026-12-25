@@ -65,6 +65,24 @@ pub fn view(s: &Hooked, k: &Kit, layer: &mut Vec<El>) -> El {
         Lens::Browser if !s.lens_on(Lens::Browser) => converse(s, d, k, layer),
         Lens::Browser => super::browser::view(s, k),
     };
+    // The browser beside the lens: the context dock gives it its place.
+    let body = if s.browser_split_shown() {
+        row()
+            .key("browser-split")
+            .w_full()
+            .h_full()
+            .child(
+                col()
+                    .key("split-lens")
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .h_full()
+                    .child(body),
+            )
+            .child(super::browser::side(s, k))
+    } else {
+        body
+    };
     // No shell for a session of a remote hooked instance: it would open on this machine.
     let shell = d.session.remote.is_none();
     let beside = shell && super::terminal::beside(s);
@@ -898,10 +916,16 @@ fn lenses(s: &Hooked, d: &Detail, k: &Kit) -> El {
                 )
             })
         })
-        .children(
-            s.lens_on(Lens::Browser)
-                .then(|| tab("lens-browser", &icons::GLOBE, "Browser", "8", 0, Lens::Browser)),
-        )
+        .children(s.lens_on(Lens::Browser).then(|| {
+            tab(
+                "lens-browser",
+                &icons::GLOBE,
+                "Browser",
+                "8",
+                0,
+                Lens::Browser,
+            )
+        }))
 }
 
 pub(super) fn hash_of(v: impl Hash) -> u64 {
@@ -2374,7 +2398,9 @@ fn tool_chip(s: &Hooked, session: &str, t: &Tool, k: &Kit, key: String) -> El {
         .child(head);
     // An ACP tool's name is its kind (`other`): its title (`detail`) carries the real name.
     if (crate::querywin::is_query_tool(&t.name)
-        || t.detail.as_deref().is_some_and(crate::querywin::is_query_tool))
+        || t.detail
+            .as_deref()
+            .is_some_and(crate::querywin::is_query_tool))
         && s.extension_on("grafana")
         && let Some(tid) = t.id.clone().filter(|_| t.result.is_some())
     {

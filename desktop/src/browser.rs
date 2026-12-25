@@ -26,6 +26,10 @@ pub struct Browser {
     /// Where the lens's body is, in window points: the view is laid there while the lens shows.
     pub frame: Option<[f32; 4]>,
     pub page: PageInfo,
+    /// Beside the session's lens rather than in a tab of its own, `split_w` points wide (0: the
+    /// default). The context dock gives up its place meanwhile.
+    pub split: bool,
+    pub split_w: f32,
 }
 
 impl Default for Browser {
@@ -35,6 +39,8 @@ impl Default for Browser {
             address: TextEdit::new(""),
             frame: None,
             page: PageInfo::default(),
+            split: false,
+            split_w: 0.0,
         }
     }
 }
@@ -93,6 +99,32 @@ impl Hooked {
         self.lens_on(Lens::Browser)
     }
 
+    /// The browser shows beside the lens of the open session.
+    pub fn browser_split_shown(&self) -> bool {
+        self.browser.split
+            && self.page == Page::Session
+            && self.lens != Lens::Browser
+            && self.browser_on()
+            && webview::available()
+    }
+
+    pub fn browser_split_width(&self) -> f32 {
+        let w = if self.browser.split_w > 0.0 {
+            self.browser.split_w
+        } else {
+            self.window_w * 0.45
+        };
+        w.clamp(360.0, (self.window_w * 0.7).max(360.0))
+    }
+
+    /// Puts the browser beside the conversation, or back in its tab.
+    pub fn toggle_browser_split(&mut self) {
+        self.browser.split = !self.browser.split;
+        let on = self.browser.split;
+        self.lens = if on { Lens::Converse } else { Lens::Browser };
+        self.save_pref("browserSplit", &on);
+    }
+
     pub fn browser_frame(&mut self, frame: [f32; 4]) {
         if self.browser.frame != Some(frame) {
             self.browser.frame = Some(frame);
@@ -118,7 +150,7 @@ impl Hooked {
             changed = true;
         }
         let shown = self.page == Page::Session
-            && self.lens == Lens::Browser
+            && (self.lens == Lens::Browser || self.browser_split_shown())
             && self.browser_on()
             && !self.overlay_open();
         let target = match (&open, self.browser.frame) {

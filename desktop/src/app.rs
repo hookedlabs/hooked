@@ -828,6 +828,8 @@ impl Hooked {
         s.term.height = s.prefs.get("termHeight");
         s.term.side = s.prefs.get("termSide").unwrap_or(false);
         s.term.side_w = s.prefs.get("termSideW").unwrap_or(0.0);
+        s.browser.split = s.prefs.get("browserSplit").unwrap_or(false);
+        s.browser.split_w = s.prefs.get("browserSplitW").unwrap_or(0.0);
         s.term.font = s.prefs.get("termFont").unwrap_or(0.0);
         let family: String = s.prefs.get("termFontFamily").unwrap_or_default();
         s.term.family = rune::TextEdit::new(family.clone());
