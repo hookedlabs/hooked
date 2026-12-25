@@ -6,8 +6,9 @@
  *     `ultracode` appended when the bundle implements it (session-level `/effort ultracode`, xhigh +
  *     auto-workflows — NOT among the plain --effort choices). Detected FROM THE BINARY, not a version
  *     number (ultracode shipped in 2.1.202, not the 2.1.203 first assumed → a version gate drifts).
- *   - models  : scraped from the claude bundle (same technique as commands.extractBuiltins), grouped
- *     by family, family alias first (the account default), concrete non-dated versions newest-first.
+ *   - models  : asked to the binary through the Agent SDK (`supportedModels()`, the CLI's /model list),
+ *     with a scan of the claude bundle as the fallback until that answers. Grouped by family, family
+ *     alias first (the account default), concrete non-dated versions newest-first.
  *
  * The scraped binary is resolveDrivenClaudeBin() — the CLI the Agent SDK vendors and actually spawns
  * for driven sessions — NOT the PATH install. The two drift (brew cask lagging behind the SDK), and
@@ -18,11 +19,13 @@
  * the anti-injection guard (values are interpolated into `claude --model/--effort` and typed into
  * the Agent SDK), NOT a fallback list.
  *
- * Node stdlib only. Depends solely on commands.resolveDrivenClaudeBin() — must NOT import claudeUpdate.js
+ * Statically depends solely on commands.resolveDrivenClaudeBin() — must NOT import claudeUpdate.js
  * (claudeUpdate → stats → agent, and agent imports THIS module → import cycle). Hence the small inline
- * version read rather than reusing claudeUpdate.installedVersion.
+ * version read rather than reusing claudeUpdate.installedVersion. The model probe loads the SDK and
+ * agent.js (loginEnv) with dynamic imports, at call time, for the same reason.
  */
 import fs from 'node:fs';
+import os from 'node:os';
 import cp from 'node:child_process';
 import { resolveDrivenClaudeBin } from './commands.js';
 
@@ -109,24 +112,105 @@ export function fetchEfforts() {
   return list;
 }
 
-let _modelCache = null; // { bin, mtime, groups }
-export function fetchModelGroups() {
-  const bs = binStat();
-  if (!bs) return [];
-  if (_modelCache && _modelCache.bin === bs.bin && _modelCache.mtime === bs.mtime) return _modelCache.groups;
-  // Scan the bundle for quoted model ids. The trailing `"` anchor excludes dated snapshots
-  // (`claude-opus-4-5-20251101` has no `"` right after the `4-5`), keeping only rolling versions.
+// Flatten the SDK's `supportedModels()` rows (the CLI's own /model list) into the id list
+// buildModelGroups takes. Kept: family aliases ("opus"), concrete rows ("claude-opus-5-5"; a dated
+// row such as "claude-haiku-4-5-20251001" becomes its rolling id), and what each alias resolves to:
+// the newest version of a family often has NO row of its own ("opus" → "claude-opus-5-6"), so
+// without it the newest model could never be pinned. Anything outside the strict charset is
+// dropped (anti-injection: these values reach `claude --model`).
+export function idsFromSupportedModels(rows) {
+  const ids = new Set();
+  const ok = (v) => typeof v === 'string' && /^[a-z0-9-]{1,64}$/.test(v);
+  const rolling = (v) => v.replace(/-\d{8}$/, '');
+  for (const r of Array.isArray(rows) ? rows : []) {
+    if (!r || typeof r !== 'object') continue;
+    if (ok(r.value) && (FAMILIES.includes(r.value) || r.value.startsWith('claude-'))) ids.add(FAMILIES.includes(r.value) ? r.value : rolling(r.value));
+    if (ok(r.resolvedModel) && FAMILIES.includes(r.value)) ids.add(rolling(r.resolvedModel));
+  }
+  return [...ids];
+}
+
+// Fallback: scan the bundle for model ids. Recent bundles keep their strings unquoted in a packed
+// table ("…claude-haiku-4-5claude-fable-5-2tier_…"), so a quoted-id grep misses new versions (it
+// missed claude-opus-5-6 entirely). Longest match takes every numeric segment, so dated snapshots
+// come out whole and buildModelGroups drops them. The family alias ("opus") is not searched: the
+// CLI accepts it for every family it ships, and it is no longer quoted in the bundle either.
+export function idsFromBundleScan(out) {
+  const ids = new Set();
+  for (const m of String(out || '').matchAll(/claude-(opus|sonnet|haiku|fable)-\d+(?:-\d+)*/g)) {
+    ids.add(m[1]);
+    ids.add(m[0]);
+  }
+  return [...ids];
+}
+
+function scanBundleIds(bin) {
   let out = '';
   try {
     out = cp.execFileSync('grep', [
-      '-aoE', '"(claude-(opus|sonnet|haiku|fable)-[0-9]+(-[0-9]+)?|opus|sonnet|haiku|fable)"', bs.bin,
+      '-aoE', 'claude-(opus|sonnet|haiku|fable)-[0-9]+(-[0-9]+)*', bin,
     ], { encoding: 'utf8', maxBuffer: 8 << 20 });
   } catch (e) { out = (e && e.stdout) ? String(e.stdout) : ''; }
-  const ids = new Set();
-  for (const line of out.split('\n')) { const m = line.match(/"([a-z0-9-]+)"/); if (m) ids.add(m[1]); }
-  const groups = buildModelGroups([...ids]);
-  _modelCache = { bin: bs.bin, mtime: bs.mtime, groups };
-  return groups;
+  return idsFromBundleScan(out);
+}
+
+// Ask the binary itself: a throwaway SDK query (no prompt, so no turn and no transcript; no setting
+// sources, so no hooks) whose `supportedModels()` is the list the CLI's /model picker offers for
+// this account. One spawn per binary (re-run on a claude upgrade). Skipped under Vitest, where
+// nothing may spawn a real CLI.
+const PROBE = Symbol.for('hooked.capabilities.modelProbe');
+const probeState = globalThis[PROBE] || (globalThis[PROBE] = { key: null, rows: null, running: null });
+
+async function probeSupportedModels(bin) {
+  const { query } = await import('@anthropic-ai/claude-agent-sdk');
+  const { loginEnv } = await import('./agent.js');
+  async function* idle() { await new Promise(() => {}); }
+  const q = query({
+    prompt: idle(),
+    options: { cwd: os.tmpdir(), settingSources: [], pathToClaudeCodeExecutable: bin, env: { ...process.env, ...(await loginEnv()) } },
+  });
+  try {
+    return await Promise.race([
+      q.supportedModels(),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('supportedModels timeout')), 30000).unref()),
+    ]);
+  } finally {
+    try { q.close(); } catch (_) { /* already gone */ }
+  }
+}
+
+function probedRows(bs) {
+  if (process.env.VITEST || process.env.HOOKED_NO_MODEL_PROBE) return null;
+  const key = `${bs.bin}:${bs.mtime}`;
+  if (probeState.key === key && probeState.rows) return probeState.rows;
+  if (probeState.running !== key) {
+    probeState.running = key;
+    probeSupportedModels(bs.bin)
+      // A CLI that cannot read the account (no keychain access) answers with the bare aliases
+      // only; the bundle scan is the better list then.
+      .then((rows) => {
+        const full = Array.isArray(rows) && rows.some((r) => r && r.value !== 'default' && !FAMILIES.includes(r.value));
+        if (full) { probeState.key = key; probeState.rows = rows; }
+      })
+      .catch(() => { /* keep the bundle scan */ })
+      .finally(() => { if (probeState.running === key) probeState.running = null; });
+  }
+  return null;
+}
+
+let _scanCache = null; // { bin, mtime, ids }
+export function fetchModelGroups() {
+  const bs = binStat();
+  if (!bs) return [];
+  const rows = probedRows(bs);
+  if (rows) {
+    const groups = buildModelGroups(idsFromSupportedModels(rows));
+    if (groups.length) return groups;
+  }
+  if (!_scanCache || _scanCache.bin !== bs.bin || _scanCache.mtime !== bs.mtime) {
+    _scanCache = { bin: bs.bin, mtime: bs.mtime, ids: scanBundleIds(bs.bin) };
+  }
+  return buildModelGroups(_scanCache.ids);
 }
 
 // agent.js validates effort against this at launch / live change (charset already enforced above).

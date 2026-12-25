@@ -6,7 +6,7 @@
  * The binary readers (fetchEfforts/fetchModelGroups) just wire resolveClaudeBin + these parsers.
  */
 import { describe, it, expect } from 'vitest';
-import { parseEffortsFromHelp, buildModelGroups } from '../server/capabilities.js';
+import { parseEffortsFromHelp, buildModelGroups, idsFromSupportedModels, idsFromBundleScan } from '../server/capabilities.js';
 
 // Real-shape `claude --help` fragment: `--effort` documents its choices in parentheses, wrapped
 // across lines exactly as the CLI renders it.
@@ -78,5 +78,46 @@ describe('buildModelGroups', () => {
     expect(buildModelGroups(['opus']).map((g) => g.label)).toEqual(['Opus']);
     expect(buildModelGroups([])).toEqual([]);
     expect(buildModelGroups(null)).toEqual([]);
+  });
+});
+
+// Verbatim shape of `supportedModels()` from the CLI 2.1.358 (Agent SDK 0.3.358), trimmed.
+const SUPPORTED_2_1_358 = [
+  { value: 'default', resolvedModel: 'claude-opus-5-5', displayName: 'Default (recommended)' },
+  { value: 'opus', resolvedModel: 'claude-opus-5-6', displayName: 'Opus 5.6' },
+  { value: 'claude-opus-5-5', resolvedModel: 'claude-opus-5-5', displayName: 'Opus 5.5' },
+  { value: 'fable', resolvedModel: 'claude-fable-5-2', displayName: 'Fable 5.2' },
+  { value: 'sonnet', resolvedModel: 'claude-sonnet-5-6', displayName: 'Sonnet 5.6' },
+  { value: 'haiku', resolvedModel: 'claude-haiku-5-5', displayName: 'Haiku 5.5' },
+  { value: 'claude-haiku-4-5-20251001', resolvedModel: 'claude-haiku-4-5-20251001', displayName: 'Haiku 4.5' },
+  { value: 'claude-opus-4-8', resolvedModel: 'claude-opus-4-8', displayName: 'Opus 4.8' },
+  { value: 'sonnet[1m]; rm -rf /', displayName: 'bad' },
+];
+
+describe('idsFromSupportedModels', () => {
+  it("offers the version an alias resolves to, even with no row of its own (Opus 5.6)", () => {
+    const groups = buildModelGroups(idsFromSupportedModels(SUPPORTED_2_1_358));
+    expect(groups.find((g) => g.label === 'Opus').opts).toEqual([
+      ['opus', 'Opus (default)'], ['claude-opus-5-6', '5.6'], ['claude-opus-5-5', '5.5'], ['claude-opus-4-8', '4.8'],
+    ]);
+  });
+  it('maps a dated row to its rolling id, drops "default" and anything outside the charset', () => {
+    const ids = idsFromSupportedModels(SUPPORTED_2_1_358);
+    expect(ids).toContain('claude-haiku-4-5');
+    expect(ids).not.toContain('default');
+    expect(ids.some((id) => id.includes(' '))).toBe(false);
+  });
+  it('tolerates junk input', () => {
+    expect(idsFromSupportedModels(null)).toEqual([]);
+    expect(idsFromSupportedModels([null, 3, {}])).toEqual([]);
+  });
+});
+
+describe('idsFromBundleScan', () => {
+  it('finds unquoted ids packed back to back (CLI 2.1.358 string table)', () => {
+    const out = ['claude-sonnet-4-6', 'claude-haiku-4-5', 'claude-fable-5-2', 'claude-opus-5-6', 'claude-opus-4-5-20251101', 'claude-opus-4-1-20250805'].join('\n');
+    const groups = buildModelGroups(idsFromBundleScan(out));
+    expect(groups.find((g) => g.label === 'Opus').opts).toEqual([['opus', 'Opus (default)'], ['claude-opus-5-6', '5.6']]);
+    expect(groups.map((g) => g.label)).toEqual(['Opus', 'Sonnet', 'Haiku', 'Fable']);
   });
 });
