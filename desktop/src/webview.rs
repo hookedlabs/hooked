@@ -79,7 +79,7 @@ pub fn browser_sessions() -> Vec<String> {
 pub fn browser_drop(_session: &str) {}
 
 #[cfg(target_os = "macos")]
-mod mac {
+pub(crate) mod mac {
     use std::cell::{Cell, RefCell};
     use std::collections::HashMap;
 
@@ -112,9 +112,91 @@ mod mac {
     thread_local! {
         // AppKit views live on the main thread, which is where Rune runs `poll` and the handlers.
         static NATIVE: RefCell<HashMap<String, Native>> = RefCell::new(HashMap::new());
+        static KEYS: Cell<bool> = const { Cell::new(false) };
+    }
+
+    /// The editing action of a ⌘ shortcut a page takes: copy, cut, paste, select all, undo, redo.
+    pub(super) fn edit_action(chars: &str, shift: bool) -> Option<&'static str> {
+        Some(match (chars.to_ascii_lowercase().as_str(), shift) {
+            ("c", false) => "copy:",
+            ("x", false) => "cut:",
+            ("v", false) => "paste:",
+            ("a", false) => "selectAll:",
+            ("z", false) => "undo:",
+            ("z", true) => "redo:",
+            _ => return None,
+        })
+    }
+
+    /// ⌘C, ⌘V and the other editing keys reach a page through the menu bar's Edit items, which
+    /// Rune's window does not give a web view: while one of our views has the keyboard, they are
+    /// sent to it directly. Installed once, with the first view.
+    fn install_edit_keys() {
+        if KEYS.with(|k| k.replace(true)) {
+            return;
+        }
+        const KEY_DOWN_MASK: u64 = 1 << 10;
+        const COMMAND: usize = 1 << 20;
+        const SHIFT: usize = 1 << 17;
+        const OTHERS: usize = (1 << 18) | (1 << 19); // control, option
+        let block = RcBlock::new(|event: *mut AnyObject| -> *mut AnyObject {
+            // SAFETY: AppKit hands a live key event on the main thread.
+            let Some(ev) = (unsafe { event.as_ref() }) else {
+                return event;
+            };
+            let flags: usize = unsafe { msg_send![ev, modifierFlags] };
+            if flags & COMMAND == 0 || flags & OTHERS != 0 {
+                return event;
+            }
+            let chars: Option<Retained<NSString>> =
+                unsafe { msg_send![ev, charactersIgnoringModifiers] };
+            let Some(action) = chars.and_then(|c| edit_action(&c.to_string(), flags & SHIFT != 0))
+            else {
+                return event;
+            };
+            let Some(mtm) = MainThreadMarker::new() else {
+                return event;
+            };
+            let app = NSApplication::sharedApplication(mtm);
+            let Some(window) = app.keyWindow() else {
+                return event;
+            };
+            let ours = window.firstResponder().is_some_and(|r| {
+                NATIVE.with_borrow(|map| {
+                    map.values().any(|n| {
+                        let v: &AnyObject = &n.view;
+                        // SAFETY: a responder of the key window; NSView answers isDescendantOf:.
+                        std::ptr::eq(&*r as *const _ as *const AnyObject, v)
+                            || unsafe {
+                                let is_view: bool =
+                                    msg_send![&*r, isKindOfClass: objc2::class!(NSView)];
+                                is_view && msg_send![&*r, isDescendantOf: &*n.view]
+                            }
+                    })
+                })
+            });
+            if !ours {
+                return event;
+            }
+            let sel =
+                objc2::runtime::Sel::register(&std::ffi::CString::new(action).expect("selector"));
+            // SAFETY: a nil target sends the action along the key window's responder chain,
+            // which starts at the web view.
+            let sent: bool = unsafe {
+                msg_send![&*app, sendAction: sel, to: std::ptr::null::<AnyObject>(), from: std::ptr::null::<AnyObject>()]
+            };
+            if sent { std::ptr::null_mut() } else { event }
+        });
+        // SAFETY: main thread; AppKit copies the block and keeps the monitor for the process.
+        let token: *mut AnyObject = unsafe {
+            msg_send![objc2::class!(NSEvent), addLocalMonitorForEventsMatchingMask: KEY_DOWN_MASK, handler: &*block]
+        };
+        // The monitor lives as long as the app: its token is never removed.
+        let _ = token;
     }
 
     fn create(mtm: MainThreadMarker) -> Option<Native> {
+        install_edit_keys();
         let app = NSApplication::sharedApplication(mtm);
         let window = app.mainWindow().or_else(|| app.keyWindow())?;
         let content = window.contentView()?;
@@ -395,5 +477,18 @@ mod mac {
             Some(view) => capture(view, done),
             None => done(None),
         }
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    #[test]
+    fn editing_shortcuts_map_to_their_actions() {
+        use super::mac::edit_action;
+        assert_eq!(edit_action("v", false), Some("paste:"));
+        assert_eq!(edit_action("C", false), Some("copy:"));
+        assert_eq!(edit_action("z", true), Some("redo:"));
+        assert_eq!(edit_action("v", true), None);
+        assert_eq!(edit_action("q", false), None);
     }
 }
