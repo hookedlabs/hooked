@@ -310,6 +310,7 @@ pub fn icon_named(name: &str) -> &'static Icon {
         "github" | "pr" => &icons::GITHUB,
         "warning" | "siren" => &icons::SIREN,
         "workflow" => &icons::WORKFLOW,
+        "globe" | "browser" => &icons::GLOBE,
         "book" | "digest" | "note" => &icons::BOOK,
         "stats" | "chart" => &icons::CHART,
         "memory" | "brain" => &icons::BRAIN,

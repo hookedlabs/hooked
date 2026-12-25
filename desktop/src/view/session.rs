@@ -62,6 +62,8 @@ pub fn view(s: &Hooked, k: &Kit, layer: &mut Vec<El>) -> El {
         Lens::Artifacts => super::artifacts::view(s, k, layer),
         Lens::UniversalArtifacts if !s.lens_on(Lens::UniversalArtifacts) => converse(s, d, k, layer),
         Lens::UniversalArtifacts => super::universal_artifacts::view(s, k, layer),
+        Lens::Browser if !s.lens_on(Lens::Browser) => converse(s, d, k, layer),
+        Lens::Browser => super::browser::view(s, k),
     };
     // No shell for a session of a remote hooked instance: it would open on this machine.
     let shell = d.session.remote.is_none();
@@ -896,6 +898,10 @@ fn lenses(s: &Hooked, d: &Detail, k: &Kit) -> El {
                 )
             })
         })
+        .children(
+            s.lens_on(Lens::Browser)
+                .then(|| tab("lens-browser", &icons::GLOBE, "Browser", "8", 0, Lens::Browser)),
+        )
 }
 
 pub(super) fn hash_of(v: impl Hash) -> u64 {

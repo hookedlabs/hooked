@@ -1,4 +1,5 @@
 mod artifacts;
+mod browser;
 mod deck;
 mod dock;
 mod extensions;

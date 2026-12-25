@@ -1,0 +1,201 @@
+//! The Browser lens (the `browser` extension): a web page in a native view (`webview.rs`), which
+//! the person browses with an address bar and an agent drives through the extension's tools.
+//!
+//! The extension's service sends each step as a `browserCommand` event on `/api/stream`
+//! (`{ id, op, url?, js? }`), and the app answers at `POST /api/browser/result`. The steps are
+//! plain: go to a URL, read the page's address and title, run a script, go back, reload, take a
+//! picture. What a snapshot or a click is lives in the extension's scripts, not here. Only the
+//! macOS app has the view; the others never answer, so a macOS app connected to the same service
+//! can.
+use base64::Engine;
+use rune::TextEdit;
+use serde_json::{Value, json};
+
+use crate::app::{Hooked, Lens, Page};
+use crate::webview::{self, PageInfo};
+
+pub const EXTENSION: &str = "browser";
+
+pub struct Browser {
+    pub address: TextEdit,
+    /// Where the lens's body is, in window points: the view is laid there while the lens shows.
+    pub frame: Option<[f32; 4]>,
+    pub page: PageInfo,
+}
+
+impl Default for Browser {
+    fn default() -> Self {
+        Self {
+            address: TextEdit::new(""),
+            frame: None,
+            page: PageInfo::default(),
+        }
+    }
+}
+
+/// What the address bar's text opens: a URL as typed, a host without its scheme, or a search.
+pub fn address_url(typed: &str) -> Option<String> {
+    let t = typed.trim();
+    if t.is_empty() {
+        return None;
+    }
+    if t.contains("://") || t.starts_with("about:") {
+        return Some(t.to_string());
+    }
+    let host = t.split('/').next().unwrap_or(t);
+    let looks_like_host = !t.contains(' ')
+        && (host.contains('.')
+            || host.starts_with("localhost")
+            || host.parse::<std::net::IpAddr>().is_ok());
+    if looks_like_host {
+        let local =
+            host.starts_with("localhost") || host.starts_with("127.") || host.starts_with("[::1]");
+        return Some(format!("{}://{t}", if local { "http" } else { "https" }));
+    }
+    let q: String = url_query(t);
+    Some(format!("https://duckduckgo.com/?q={q}"))
+}
+
+fn url_query(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
+            b' ' => "+".to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+fn answer(id: String, result: Result<Value, String>) {
+    let body = match result {
+        Ok(data) => json!({ "id": id, "ok": true, "data": data }),
+        Err(e) => json!({ "id": id, "ok": false, "error": e }),
+    };
+    std::thread::spawn(move || {
+        let _ = crate::api::post("/api/browser/result", body);
+    });
+}
+
+fn info_json(p: &PageInfo) -> Value {
+    json!({ "url": p.url, "title": p.title, "loading": p.loading })
+}
+
+impl Hooked {
+    pub fn browser_on(&self) -> bool {
+        self.lens_on(Lens::Browser)
+    }
+
+    pub fn browser_frame(&mut self, frame: [f32; 4]) {
+        if self.browser.frame != Some(frame) {
+            self.browser.frame = Some(frame);
+            self.sync_browser();
+        }
+    }
+
+    /// Lays the view over the lens, or parks it, and follows the page's address; true when what
+    /// the lens shows changed. Called on every poll.
+    pub fn sync_browser(&mut self) -> bool {
+        let shown = self.page == Page::Session
+            && self.lens == Lens::Browser
+            && self.browser_on()
+            && !self.overlay_open();
+        webview::browser_sync(if shown { self.browser.frame } else { None });
+        let Some(info) = webview::browser_info() else {
+            return false;
+        };
+        if info == self.browser.page {
+            return false;
+        }
+        if info.url != self.browser.page.url {
+            self.browser.address = TextEdit::new(info.url.clone());
+        }
+        self.browser.page = info;
+        true
+    }
+
+    /// The address bar's Enter.
+    pub fn browser_go(&mut self) {
+        if let Some(url) = address_url(&self.browser.address.text) {
+            webview::browser_navigate(&url);
+        }
+    }
+
+    /// One step an agent asked for, from the stream's `browserCommand`.
+    pub fn browser_command(&mut self, cmd: &Value) {
+        if !webview::available() || !self.browser_on() {
+            return;
+        }
+        let Some(id) = cmd["id"].as_str().map(str::to_string) else {
+            return;
+        };
+        match cmd["op"].as_str().unwrap_or_default() {
+            "navigate" => match cmd["url"].as_str() {
+                Some(url)
+                    if url.starts_with("http://")
+                        || url.starts_with("https://")
+                        || url.starts_with("about:") =>
+                {
+                    webview::browser_navigate(url);
+                    answer(id, Ok(json!({})));
+                }
+                _ => answer(id, Err("an http(s) URL is expected".into())),
+            },
+            "info" => {
+                let info = webview::browser_info().unwrap_or_default();
+                answer(id, Ok(info_json(&info)));
+            }
+            "back" => {
+                webview::browser_back();
+                answer(id, Ok(json!({})));
+            }
+            "reload" => {
+                webview::browser_reload();
+                answer(id, Ok(json!({})));
+            }
+            "eval" => {
+                let js = cmd["js"].as_str().unwrap_or_default();
+                webview::browser_eval(js, move |r| answer(id, r.map(Value::String)));
+            }
+            "screenshot" => webview::browser_screenshot(move |png| {
+                answer(
+                    id,
+                    png.map(|p| Value::String(base64::engine::general_purpose::STANDARD.encode(p)))
+                        .ok_or_else(|| "the page could not be captured".to_string()),
+                )
+            }),
+            op => answer(id, Err(format!("unknown step {op}"))),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_address_bar_opens_urls_hosts_and_searches() {
+        assert_eq!(
+            address_url("https://a.b/c").as_deref(),
+            Some("https://a.b/c")
+        );
+        assert_eq!(
+            address_url("github.com/x").as_deref(),
+            Some("https://github.com/x")
+        );
+        assert_eq!(
+            address_url("localhost:4123").as_deref(),
+            Some("http://localhost:4123")
+        );
+        assert_eq!(
+            address_url("127.0.0.1:8080/x").as_deref(),
+            Some("http://127.0.0.1:8080/x")
+        );
+        assert_eq!(
+            address_url("rust traits & generics").as_deref(),
+            Some("https://duckduckgo.com/?q=rust+traits+%26+generics")
+        );
+        assert_eq!(address_url("  "), None);
+    }
+}
