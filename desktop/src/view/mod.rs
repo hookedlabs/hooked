@@ -97,6 +97,10 @@ pub fn small_icon_button(i: &'static Icon, help: &str, on: bool) -> IconButton {
 pub fn view(s: &Hooked, cx: &mut Cx<Hooked>) -> El {
     #[cfg(feature = "knobs")]
     crate::knobs::sync(&s.knobs);
+    // Set on every run: a run that does not set it is unzoomed. The browser zooms the web build.
+    if !cfg!(target_arch = "wasm32") {
+        cx.zoom(s.ui_zoom);
+    }
     let k = kit(s, cx);
     s.drop_live.borrow_mut().clear();
     // The web build signs in on its own page: the dashboard has nothing to show until then.

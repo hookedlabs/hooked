@@ -207,6 +207,8 @@ pub struct Hooked {
     pub theme: Theme,
     pub scheme: crate::theme::ColorScheme,
     pub corners: crate::theme::Corners,
+    /// The whole window's zoom (`Cx::zoom`), 1 unzoomed: ⌘+ / ⌘- / ⌘0, as in a browser tab.
+    pub ui_zoom: f32,
     pub notify: bool,
 
     pub sidebar_open: bool,
@@ -523,6 +525,7 @@ impl Hooked {
             corners,
         } = crate::theme::Look::load(&prefs);
         let notify = prefs.get("notify").unwrap_or(true);
+        let ui_zoom = crate::zoom::sane(prefs.get("uiZoom").unwrap_or(1.0));
         let gh_watched: Vec<String> = prefs.get("ghWatched").unwrap_or_default();
         crate::perf::set_enabled(
             crate::perf::env_override().unwrap_or(prefs.get("perfDiagnostics").unwrap_or(false)),
@@ -590,6 +593,7 @@ impl Hooked {
             theme,
             scheme,
             corners,
+            ui_zoom,
             notify,
             sidebar_open,
             sidebar_w: prefs_w,
