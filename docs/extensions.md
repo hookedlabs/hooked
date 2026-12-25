@@ -32,7 +32,6 @@ one needs no rebuild and no restart, so no driven session is cut.
 | Machines | `extensions/hub` | full contract | A hub for other hooked instances: their sessions in the list, the Machines page, enrolment; Eclipse Che workspaces as machines (off by default) |
 | Node | `extensions/node` | full contract | Lets a hub reach this machine: `/api/node/info`, the tunnel to the hub (`hub.json`), no page (off by default) |
 | Client builds | `extensions/client-builds` | full contract | Builds the desktop app from the service's checkout on demand and serves it: `/api/client-builds`, the desktop app's Builds → This service (off by default) |
-| Desk panel | `extensions/desk-panel` | full contract | Pushes the agents' state to hooked panel tablets over WebSocket, no page (off by default) |
 
 Everything else is the core: see "What stays in the core" below. Each extension's README holds its
 own rules and traps.
@@ -44,6 +43,7 @@ Artifacts (hookedlabs/hooked-ext-universal-artifacts; its session lens is native
 desktop app, shown while the extension with that id is on), Artifacts
 (hookedlabs/hooked-ext-artifacts; its session lens is native code of the desktop app too) and Grafana views
 (hookedlabs/hooked-ext-grafana; its floating window and View chips are native code of the apps).
+Desk panel (hookedlabs/hooked-ext-desk-panel) pushes the agents' state to hooked panel tablets.
 Browser (hookedlabs/hooked-ext-browser) gives agents the `browser_*` tools. Its session lens is a
 native web view of the macOS desktop app (`desktop/src/browser.rs`, `desktop/src/webview.rs`): the
 extension sends each step as a `browserCommand` event on `/api/stream` (`{ id, session, op, url?,
