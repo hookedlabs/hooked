@@ -19,7 +19,7 @@ import { GET as providersRoute } from '../src/routes/api/providers/+server.js';
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'hooked-claude-engine-'));
 // A stand-in for the binary the SDK spawns: its --help lists the efforts, its bytes the model ids.
 const BIN = path.join(TMP, 'claude');
-fs.writeFileSync(BIN, '#!/bin/sh\necho "  --effort <level>  Effort level (low, high, max)"\n# "opus" "claude-opus-4-8" "sonnet"\n', { mode: 0o755 });
+fs.writeFileSync(BIN, '#!/bin/sh\necho "  --effort <level>  Effort level (low, high, max)"\n# claude-opus-4-8 claude-sonnet-5-6\n', { mode: 0o755 });
 const prevBin = process.env.HOOKED_CLAUDE_BIN;
 process.env.HOOKED_CLAUDE_BIN = BIN;
 afterAll(() => {
@@ -60,13 +60,13 @@ describe('claude engine — a regular engine', () => {
 
   it('answers the pickers in the shape of the other engines', async () => {
     const o = await claude().options({ id: 'claude' });
-    expect(o.models.map((m) => [m.name, m.label])).toEqual([['opus', 'Opus (default)'], ['claude-opus-4-8', 'Opus 4.8'], ['sonnet', 'Sonnet (default)']]);
+    expect(o.models.map((m) => [m.name, m.label])).toEqual([['opus', 'Opus (default)'], ['claude-opus-4-8', 'Opus 4.8'], ['sonnet', 'Sonnet (default)'], ['claude-sonnet-5-6', 'Sonnet 5.6']]);
     expect(o.models[0].thinking).toEqual(['low', 'high', 'max']);
     expect(o.thinkingLevels).toEqual(['low', 'high', 'max']);
     // the pickers' modes (dontAsk is accepted at launch, never offered)
     expect(o.modes.map((m) => m.id)).toEqual(LAUNCH_PERMISSION_MODES.filter((m) => m !== 'dontAsk'));
     // family aliases can never be hidden in Settings → Visible models
-    expect(o.models.map((m) => m.hideable)).toEqual([false, true, false]);
+    expect(o.models.map((m) => m.hideable)).toEqual([false, true, false, true]);
     expect(o).toHaveProperty('activeModel');
   });
 
