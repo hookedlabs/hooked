@@ -54,6 +54,7 @@ mod view;
 #[cfg(target_arch = "wasm32")]
 mod web;
 mod webview;
+mod zoom;
 
 use std::time::Duration;
 
@@ -96,6 +97,11 @@ fn on_key(s: &mut Hooked, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if let Some(id) = s.shortcut_hit(ev, tx)
         && s.run_shortcut(id, tx)
     {
+        return true;
+    }
+    // ⌘+ is ⇧⌘= on most layouts: the zoom-in shortcut's own chord has no Shift.
+    if !cfg!(target_arch = "wasm32") && ev.is_command('+') {
+        s.zoom_ui(1);
         return true;
     }
     if s.page == Page::New && !s.palette_open && view::new_session::on_key(s, ev, tx) {

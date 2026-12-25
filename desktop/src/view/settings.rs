@@ -31,7 +31,7 @@ static PAGES: [(&str, &str, &Icon, &str, &str); 15] = [
         "Appearance",
         &icons::SUN,
         "GENERAL",
-        "theme dark light color scheme palette coffee corners",
+        "theme dark light color scheme palette coffee corners zoom scale size",
     ),
     (
         "notifications",
@@ -1757,7 +1757,7 @@ fn appearance_card(s: &Hooked, k: &Kit) -> El {
             move |s: &mut Hooked| s.set_corners(c),
         )
     };
-    card(k, "set-appearance", "THEME")
+    let mut c = card(k, "set-appearance", "THEME")
         .child(line(
             k,
             "Mode",
@@ -1782,7 +1782,22 @@ fn appearance_card(s: &Hooked, k: &Kit) -> El {
                 corners(Corners::Round, "Rounded"),
                 corners(Corners::Sharp, "Square"),
             ]),
-        ))
+        ));
+    if !cfg!(target_arch = "wasm32") {
+        c = c.child(line(
+            k,
+            "Zoom",
+            &crate::fmt::keys("Scales the whole window. ⌘+ and ⌘- do the same, ⌘0 resets it."),
+            stepper(
+                k,
+                "set-ui-zoom",
+                format!("{:.0}%", s.ui_zoom * 100.0),
+                |s| s.zoom_ui(-1),
+                |s| s.zoom_ui(1),
+            ),
+        ));
+    }
+    c
 }
 
 fn notifications_card(s: &Hooked, k: &Kit) -> El {
@@ -3256,6 +3271,9 @@ fn shortcuts_card(s: &Hooked, k: &Kit) -> El {
     use rune_kit::ShortcutRecorder;
     let mut c = card(k, "set-keys", "KEYBOARD SHORTCUTS");
     for (id, label, _) in crate::shortcuts::ACTIONS {
+        if crate::shortcuts::is_zoom(id) && cfg!(target_arch = "wasm32") {
+            continue;
+        }
         if crate::shortcuts::action_page(id).is_some_and(|p| !s.nav_page_on(p)) {
             continue;
         }
