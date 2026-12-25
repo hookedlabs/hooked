@@ -209,6 +209,14 @@ What hooked uses from the protocol:
   or an interrupt cancels a pending retry. `HOOKED_ACP_RETRY=0` turns it off. The error itself
   shows as one plain line: an HTML body (a CDN error page) is cut down to its `<title>`.
 
+An idle agent process still holds hundreds of MB (Mistral Vibe: 300 to 600 MiB), so hooked stops
+it when a session stays idle (no turn, no pending card, no running background process) for
+`acpIdleTimeoutMin` minutes (setting, default 15, 0 = never). The session stays live and idle in
+the dashboard. The next message, mode change or model change spawns the agent again and reloads the
+session with `session/load`, then sets the model, effort and mode the session had. A resume with no
+prompt (the resume at boot) spawns nothing until then. Both need an agent that advertises
+`loadSession`; without it the process stays up. `HOOKED_ACP_IDLE_MS` overrides the setting.
+
 Capabilities follow what `initialize` last advertised (cached with the options): `resume` ←
 `loadSession`, `images` ← `promptCapabilities.image`, `fork` ← `sessionCapabilities.fork`
 (`forkAtMessage` stays off: ACP's fork has no message to cut at). A provider's `capabilities` win.

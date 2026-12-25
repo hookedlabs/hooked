@@ -42,6 +42,7 @@ import {
 import { vibeSubagent, vibeProcess, vibeDeleteSession } from './acpVibe.js';
 import { AcpClient, ACP_DEFER, commandOf } from './acpClient.js';
 import { acpAccounts } from '../acpAccounts.js';
+import { readSettings } from '../settings.js';
 import { RETRY_MAX, isTransientError, retryDelayMs } from './turnErrors.js';
 
 const err400 = (msg) => Object.assign(new Error(msg), { code: 400 });
@@ -658,6 +659,32 @@ function scheduleRetry(st, message) {
 }
 
 function prompt(st, text, { retry = false } = {}) {
+  // A dormant session (idle reaper): start the agent again, then send.
+  if (st.acpWaking || (!st.acp && st.acpDormant)) {
+    if (!retry) { clearRetry(st); st.acpRetries = 0; }
+    clearIdle(st);
+    st.busy = true;
+    st.sdkState = 'running';
+    st.activity = 'Starting the agent again…';
+    if (st._emit) st._emit(true);
+    const settle = () => {
+      if (st.acpTurn) return;
+      st.busy = false;
+      st.activity = null;
+      if (!st.pendingAsk) st.sdkState = 'idle';
+      if (st._emit) st._emit(true);
+    };
+    return wake(st).then(() => {
+      if (st.ended) throw err400('session ended');
+      if (st.acpWakeCancelled) { settle(); armIdle(st); return { stopReason: 'cancelled' }; }
+      st.activity = null;
+      return prompt(st, text, { retry });
+    }, (e) => {
+      if (st.acpJournal) st.acpJournal.error((e && e.message) || String(e));
+      settle();
+      throw e;
+    });
+  }
   const client = st.acp;
   if (!client || !st.acpSessionId) return Promise.reject(err400('session not started'));
   if (!retry) { clearRetry(st); st.acpRetries = 0; }
@@ -667,6 +694,7 @@ function prompt(st, text, { retry = false } = {}) {
     st.acpQueue.push(text);
     return Promise.resolve({ queued: true });
   }
+  clearIdle(st);
   st.acpTurn = true;
   st.busy = true;
   st.sdkState = 'running';
@@ -727,51 +755,271 @@ function endTurn(st, stopReason, usage = null) {
     // The agent's provider config is not a pi one: the helper falls back to its own defaults.
     suggestFollowup(st, { provider: null }).catch(() => {});
   }
+  armIdle(st);
+}
+
+// ── Idle reaper ─────────────────────────────────────────────────────────────────────────────────
+// An idle ACP agent process still holds hundreds of MB (Vibe: 300 to 600 MiB each), and a session
+// stays in the registry until it is archived, so idle processes piled up until the host ran out of
+// memory. A session left idle (no turn, nothing pending) for `acpIdleTimeoutMin` minutes has its
+// agent process stopped, but stays live and idle in the registry: "dormant". The next message, mode
+// or model change spawns the agent again and reloads the session through session/load, so the user
+// sees no difference beyond a few seconds of start-up. Only for an agent that can session/load.
+// A resume with no prompt (the boot resume) starts dormant too: nothing is spawned until needed.
+// 0 turns the reaper off; HOOKED_ACP_IDLE_MS overrides the setting (tests).
+function idleMs() {
+  const raw = process.env.HOOKED_ACP_IDLE_MS;
+  if (raw !== undefined && raw !== '') {
+    const v = Number(raw);
+    return Number.isFinite(v) && v >= 0 ? v : 0;
+  }
+  try {
+    const m = readSettings().acpIdleTimeoutMin;
+    return Number.isFinite(m) && m > 0 ? m * 60_000 : 0;
+  } catch (_) { return 0; }
+}
+
+const canReload = (caps) => !!(caps && caps.loadSession);
+
+function clearIdle(st) {
+  if (st.acpIdleTimer) clearTimeout(st.acpIdleTimer);
+  st.acpIdleTimer = null;
+}
+
+// Background processes the agent started and did not report as finished die with it.
+function hasActiveJobs(st) {
+  if (!st.acpJournal || !st.acpJournal.file) return false;
+  try { return journalBackgroundJobs(st.acpJournal.file, vibeProcess).active.length > 0; } catch (_) { return false; }
+}
+
+// Idle, turn closed, nothing pending or about to run: the only state in which the agent can go.
+function reapable(st) {
+  return !!st.acp && !st.ended && !st.acpTurn && !st.busy && !st.pendingAsk && !st.acpWaking && !st.acpCompacting
+    && !st.acpRetryTimer && !(st.acpQueue && st.acpQueue.length) && canReload(st.acpCaps);
+}
+
+function armIdle(st) {
+  clearIdle(st);
+  const ms = idleMs();
+  if (ms <= 0 || !reapable(st)) return;
+  st.acpIdleTimer = setTimeout(() => {
+    st.acpIdleTimer = null;
+    if (!reapable(st)) return;
+    if (hasActiveJobs(st)) { armIdle(st); return; }
+    reap(st);
+  }, ms);
+  if (st.acpIdleTimer.unref) st.acpIdleTimer.unref();
+}
+
+// Stops the agent process of an idle session, which stays live and resumable.
+function reap(st) {
+  clearIdle(st);
+  clearStall(st);
+  const client = st.acp;
+  if (!client) return;
+  client.onExit = null;
+  client.onNotification = null;
+  client.onRequest = null;
+  st.acp = null;
+  st.acpDormant = true;
+  if (st.acpJournal) st.acpJournal.flush();
+  console.log(`[hooked] ${st.provider} ${st.acpSessionId}: idle, agent process stopped (resumes on the next message)`);
+  // Agents such as Vibe lock their session files: a wake waits for this process to be gone.
+  st.acpClosing = client.close().finally(() => { st.acpClosing = null; });
+}
+
+// The MCP servers handed to the agent: the caller's resolved common/profile ones, hooked's last.
+function mcpServersFor(st) {
+  const provider = st.providerConfig || {};
+  const out = [];
+  // The common (mcp-common.json) and profile servers the caller resolved (opts.mcp) are handed
+  // to the agent too — the same set the Claude SDK and pi sessions get — so an ACP agent sees
+  // the same tools. hooked's own server comes last; its name is reserved (server/mcpServers.js),
+  // so nothing here can shadow it.
+  for (const [name, srv] of Object.entries((st.acpLaunch && st.acpLaunch.mcp) || {})) {
+    const m = acpMcpServer(name, srv);
+    if (m) out.push(m);
+    else if (!st.acpMcpWarned) console.log(`[hooked] MCP server "${name}" has no ACP-compatible shape, not handed to the ACP session`);
+  }
+  st.acpMcpWarned = true;
+  const hookedMcp = st.acpCtx && st.acpCtx.hookedMcp;
+  if (provider.injectHookedMcp !== false && hookedMcp) {
+    const m = acpMcpServer('hooked', hookedMcp());
+    if (m) out.push(m);
+  }
+  return out;
+}
+
+// The agent process exited on its own (crash, stall watchdog, kill): the session ends.
+function onAgentExit(st, why) {
+  clearStall(st);
+  clearIdle(st);
+  st.stream = null;
+  st.ended = true;
+  st.busy = false;
+  st.acpTurn = false;
+  if (st.acpJournal) st.acpJournal.flush();
+  if (st.pendingAsk) { const r = st.pendingAsk.resolve; st.pendingAsk = null; try { r({ behavior: 'deny' }); } catch (_) {} }
+  if (!st.sawMsg) st.error = st.error || why;
+  if (st._emit) st._emit(true);
+}
+
+// Spawns the agent process, wires it to `st` and runs `initialize`.
+async function spawnAgent(st) {
+  const provider = st.providerConfig || {};
+  const env = providerEnv((st.acpLaunch && st.acpLaunch.env) || process.env, provider);
+  const client = new AcpClient(commandOf(provider), Array.isArray(provider.args) ? provider.args : [], { cwd: st.cwd, env });
+  st.acp = client;
+  client.onNotification = (m, p) => handleUpdate(st, m, p);
+  client.onRequest = (id, m, p) => handleAgentRequest(st, client, id, m, p);
+  client.onExit = (why) => onAgentExit(st, why);
+  const init = await client.call('initialize', INIT_PARAMS, 30_000);
+  st.acpAgent = (init && (init.agentInfo || init.agent_info)) || null;
+  st.acpCaps = (init && init.agentCapabilities) || {};
+  st.acpAuthMethods = Array.isArray(init && init.authMethods) ? init.authMethods.map((m) => ({ id: m.id, name: m.name || m.id })) : [];
+  return client;
+}
+
+// session/load into `st`. The agent replays the conversation as session/update notifications:
+// already journaled, unless the journal is `fresh` (a session hooked never saw).
+async function loadSession(st, client, sessionId, { fresh = false } = {}) {
+  if (st.acpJournal && !fresh) st.acpJournal.paused = true;
+  st.acpReplaying = true;
+  st._replayUserIds = [];
+  let setup;
+  try {
+    setup = await client.call('session/load', { sessionId, cwd: st.cwd, mcpServers: mcpServersFor(st) }, 120_000);
+  } finally {
+    st.acpReplaying = false;
+    if (st.acpJournal) st.acpJournal.paused = false;
+  }
+  if (st.acpJournal) {
+    if (fresh) st.acpJournal.flush();
+    else remapUserIds(st.acpJournal, st._replayUserIds);
+  }
+  st._replayUserIds = null;
+  Object.assign(st, { lastProse: null, stream: null, activity: null });
+  return setup;
+}
+
+// Brings a dormant session's agent back: spawn, initialize, session/load, then the model, effort
+// and permission mode the session had (the agent may not restore them). Concurrent callers share
+// one wake. On failure the session stays dormant, so the next message tries again.
+function wake(st) {
+  if (st.acpWaking) return st.acpWaking;
+  if (st.acp) return Promise.resolve();
+  if (st.ended) return Promise.reject(err400('session ended'));
+  const provider = st.providerConfig || {};
+  const want = {
+    model: st.model || null,
+    effort: st.effort || null,
+    mode: st.permissionMode || null,
+  };
+  st.acpWakeCancelled = false;
+  st.acpWaking = (async () => {
+    let client = null;
+    try {
+      if (st.acpClosing) await st.acpClosing;
+      client = await spawnAgent(st);
+      // Until the session is loaded, an exit is a failed wake, not the end of the session.
+      client.onExit = null;
+      const setup = await loadSession(st, client, st.acpSessionId);
+      absorbSessionSetup(st, setup);
+      if (st.ended) throw err400('session ended');
+      client.onExit = (why) => onAgentExit(st, why);
+      if (client.proc.exitCode != null || client.proc.signalCode != null) throw new Error('agent exited');
+      st.acpDormant = false;
+      const warn = (e) => console.warn(`[hooked] ${st.provider} ${st.acpSessionId}: ${(e && e.message) || e}`);
+      if (want.model && st.model !== want.model) await setConfig(st, { model: want.model }).catch(warn);
+      const eo = configOption(st, 'thought_level', EFFORT_RE);
+      if (want.effort && eo && String(eo.currentValue) !== want.effort) await setConfig(st, { effort: want.effort }).catch(warn);
+      if (want.mode && hookedModeOf(st) !== want.mode) await setMode(st, want.mode).catch(() => { st.permissionMode = want.mode; });
+      else if (want.mode) st.permissionMode = want.mode;
+      console.log(`[hooked] ${st.provider} ${st.acpSessionId}: agent process started again`);
+    } catch (e) {
+      if (client) {
+        client.onExit = null;
+        client.onNotification = null;
+        client.onRequest = null;
+        client.close();
+      }
+      st.acp = null;
+      if (!st.ended) st.acpDormant = true;
+      const tail = client && client.stderr ? ` — ${client.stderr.trim().split('\n').slice(-2).join(' ')}` : '';
+      const why = e && e.acpCode === -32000
+        ? `${provider.label || st.provider} is not signed in: sign in from Accounts (top right), then send the message again`
+        : `could not start the agent again: ${(e && e.message) || e}${tail}`;
+      throw Object.assign(new Error(why), { acpCode: e && e.acpCode });
+    } finally {
+      st.acpWaking = null;
+    }
+    // Woken for a mode or model change: nothing else may come, so the idle clock starts now (a
+    // prompt that follows clears it).
+    armIdle(st);
+  })();
+  return st.acpWaking;
+}
+
+// The agent process of a session, spawned again first when the session is dormant.
+function ensureAgent(st) {
+  if (st.acpWaking || (!st.acp && st.acpDormant)) return wake(st);
+  if (!st.acp) return Promise.reject(err400('session not started'));
+  return Promise.resolve();
+}
+
+// A resume with no prompt does not need the agent yet: the journal serves the conversation, and the
+// last options hooked learnt serve the pickers. Only when the reaper is on, the agent can reload
+// a session, and hooked already journaled this one (otherwise the replay must become its journal).
+function canStartDormant(st, opts) {
+  if (!opts.resumeId || (opts.prompt && String(opts.prompt).trim()) || idleMs() <= 0) return false;
+  if (!canReload(cachedAgentCaps(st.provider))) return false;
+  const jf = journalFile(st.provider, opts.resumeId);
+  return !!jf && ((readJournal(jf) || {}).records || []).length > 0;
+}
+
+function startDormant(st, opts, ctx) {
+  const provider = st.providerConfig || {};
+  const sessionId = opts.resumeId;
+  const cache = readOptionsCache(st.provider) || {};
+  st.acpCaps = cache.agentCapabilities || {};
+  st.acpAgent = cache.agent || null;
+  st.acpAuthMethods = cache.authMethods || [];
+  if (Array.isArray(cache.modes) && cache.modes.length) st.acpModes = cache.modes;
+  st.acpJournal = openJournal(st.provider, sessionId, { engine: 'acp', cwd: st.cwd });
+  let known = null;
+  try { known = scanJournal([st.provider]).find((x) => x.id === sessionId) || null; } catch (_) {}
+  st.model = opts.model || (known && known.model) || null;
+  if (opts.model) st.launchModel = opts.model;
+  st.effort = opts.effort || null;
+  if (opts.effort) st.launchEffort = opts.effort;
+  st.permissionMode = opts.permissionMode || 'default';
+  st.id = sessionId;
+  st.acpSessionId = sessionId;
+  st.acpDormant = true;
+  st.sawMsg = true;
+  st.stream = null;
+  st.busy = false;
+  st.sdkState = 'idle';
+  ctx.setLive(sessionId, st);
+  ctx.persistLaunch(sessionId, opts.model || null, opts.effort || null);
+  console.log(`[hooked] ${provider.label || st.provider} ${sessionId}: resumed without starting the agent (starts on the next message)`);
+  ctx.done(st);
 }
 
 async function start(st, opts, ctx) {
   const provider = st.providerConfig || {};
   const cmd = commandOf(provider);
   if (!cmd) { st.error = 'ACP provider has no `command`'; return ctx.failStartup(st); }
-  const env = providerEnv(opts.env || process.env, provider);
-  const client = new AcpClient(cmd, Array.isArray(provider.args) ? provider.args : [], { cwd: st.cwd, env });
-  st.acp = client;
+  st.acpLaunch = { env: opts.env, mcp: opts.mcp };
+  st.acpCtx = { hookedMcp: ctx.hookedMcp || null };
   st._emit = (now) => ctx.emit && ctx.emit(st, now);
-  client.onNotification = (m, p) => handleUpdate(st, m, p);
-  client.onRequest = (id, m, p) => handleAgentRequest(st, client, id, m, p);
-  client.onExit = (why) => {
-    clearStall(st);
-    st.stream = null;
-    st.ended = true;
-    st.busy = false;
-    st.acpTurn = false;
-    if (st.acpJournal) st.acpJournal.flush();
-    if (st.pendingAsk) { const r = st.pendingAsk.resolve; st.pendingAsk = null; try { r({ behavior: 'deny' }); } catch (_) {} }
-    if (!st.sawMsg) st.error = st.error || why;
-    if (st._emit) st._emit(true);
-  };
+  if (canStartDormant(st, opts)) return startDormant(st, opts, ctx);
+  let client = null;
   try {
-    const init = await client.call('initialize', INIT_PARAMS, 30_000);
-    st.acpAgent = (init && (init.agentInfo || init.agent_info)) || null;
-    const caps = (init && init.agentCapabilities) || {};
-    st.acpCaps = caps;
-    st.acpAuthMethods = Array.isArray(init && init.authMethods) ? init.authMethods.map((m) => ({ id: m.id, name: m.name || m.id })) : [];
+    client = await spawnAgent(st);
+    const caps = st.acpCaps;
     // ACP has no field for extra system instructions or skills: the launch's `instructions` and
     // `plugins` do not reach the agent (docs/providers.md).
-    const mcpServers = [];
-    // The common (mcp-common.json) and profile servers the caller resolved (opts.mcp) are handed
-    // to the agent too — the same set the Claude SDK and pi sessions get — so an ACP agent sees
-    // the same tools. hooked's own server comes last; its name is reserved (server/mcpServers.js),
-    // so nothing here can shadow it.
-    for (const [name, srv] of Object.entries(opts.mcp || {})) {
-      const m = acpMcpServer(name, srv);
-      if (m) mcpServers.push(m);
-      else console.log(`[hooked] MCP server "${name}" has no ACP-compatible shape, not handed to the ACP session`);
-    }
-    if (provider.injectHookedMcp !== false && ctx.hookedMcp) {
-      const m = acpMcpServer('hooked', ctx.hookedMcp());
-      if (m) mcpServers.push(m);
-    }
     let sessionId;
     let setup = null;
     if (opts.resumeId) {
@@ -786,20 +1034,11 @@ async function start(st, opts, ctx) {
         const known = agentSessionList(st.provider).find((x) => x.id === sessionId);
         if (known && known.title) st.acpJournal.meta({ title: known.title });
       }
-      if (st.acpJournal && !fresh) st.acpJournal.paused = true;
-      st.acpReplaying = true;
-      st._replayUserIds = [];
-      try { setup = await client.call('session/load', { sessionId, cwd: st.cwd, mcpServers }, 120_000); } finally { st.acpReplaying = false; }
-      if (st.acpJournal) {
-        st.acpJournal.paused = false;
-        if (fresh) st.acpJournal.flush();
-        else remapUserIds(st.acpJournal, st._replayUserIds);
-      }
-      st._replayUserIds = null;
+      setup = await loadSession(st, client, sessionId, { fresh });
       // The replay drove the live state too: the session is idle once loaded.
-      Object.assign(st, { lastProse: null, stream: null, activity: null, busy: false, sdkState: 'idle' });
+      Object.assign(st, { busy: false, sdkState: 'idle' });
     } else {
-      setup = await client.call('session/new', { cwd: st.cwd, mcpServers }, 60_000);
+      setup = await client.call('session/new', { cwd: st.cwd, mcpServers: mcpServersFor(st) }, 60_000);
       sessionId = setup && setup.sessionId;
       if (!sessionId) throw new Error('the agent returned no session id');
       st.acpJournal = openJournal(st.provider, sessionId, {
@@ -829,17 +1068,19 @@ async function start(st, opts, ctx) {
     if (st.acpJournal && st.model) st.acpJournal.meta({ model: st.model });
     rememberOptions(st);
     ctx.persistLaunch(sessionId, opts.model || null, opts.effort || null);
-    if (opts.prompt && String(opts.prompt).trim()) prompt(st, String(opts.prompt).trim()).catch(() => {});
+    const first = opts.prompt && String(opts.prompt).trim();
+    if (first) prompt(st, first).catch(() => {});
     ctx.done(st);
+    if (!first) armIdle(st);
   } catch (e) {
-    const tail = client.stderr ? ` — ${client.stderr.trim().split('\n').slice(-2).join(' ')}` : '';
+    const tail = client && client.stderr ? ` — ${client.stderr.trim().split('\n').slice(-2).join(' ')}` : '';
     // -32000 is ACP's "authentication required" (Vibe: UnauthenticatedError).
     st.authRequired = !!(e && e.acpCode === -32000);
     st.error = st.authRequired
       ? `${provider.label || st.provider} is not signed in: sign in from Accounts (top right), then launch again (${(e && e.message) || e})`
       : `${st.provider} start failed: ${(e && e.message) || e}${tail}`;
     if (st.acpJournal) st.acpJournal.paused = false;
-    client.close();
+    if (client) client.close();
     ctx.failStartup(st);
   }
 }
@@ -847,10 +1088,10 @@ async function start(st, opts, ctx) {
 function cancel(st) {
   clearRetry(st);
   st.acpRetries = 0;
-  if (st.acp && st.acpSessionId) {
-    st.acpQueue = [];
-    st.acp.notify('session/cancel', { sessionId: st.acpSessionId });
-  }
+  st.acpQueue = [];
+  if (st.acpWaking) st.acpWakeCancelled = true;
+  else if (st.acp && st.acpSessionId) st.acp.notify('session/cancel', { sessionId: st.acpSessionId });
+  if (!st.acpTurn) armIdle(st);
   return Promise.resolve();
 }
 
@@ -898,6 +1139,7 @@ async function setConfig(st, { model, effort }) {
 
 // Resolves once the agent process is gone (agents such as Vibe lock their session files).
 function kill(st) {
+  st.acpDormant = false;
   let gone = Promise.resolve();
   if (st.acp) {
     cancel(st);
@@ -905,14 +1147,15 @@ function kill(st) {
   }
   if (st.acpJournal) st.acpJournal.flush();
   st.ended = true;
+  clearIdle(st);
   return gone;
 }
 
 // `/compact` as a turn, only for an agent that advertised the command; null when it cannot.
 function compact(st) {
-  if (!st.acp || !(st.liveCommands || []).some((c) => c && c.name === 'compact')) return null;
+  if ((!st.acp && !st.acpDormant) || !(st.liveCommands || []).some((c) => c && c.name === 'compact')) return null;
   st.acpCompacting = true;
-  return prompt(st, '/compact').finally(() => { st.acpCompacting = false; });
+  return prompt(st, '/compact').finally(() => { st.acpCompacting = false; armIdle(st); });
 }
 
 // After a session/load into an existing journal: the agent's ids of the replayed user messages,
@@ -1191,8 +1434,9 @@ const acpEngine = {
     start,
     prompt: (st, text) => prompt(st, text),
     cancel,
-    setMode,
-    setConfig,
+    // A dormant session (idle reaper) gets its agent back first.
+    setMode: (st, target) => ensureAgent(st).then(() => setMode(st, target)),
+    setConfig: (st, cfg) => ensureAgent(st).then(() => setConfig(st, cfg)),
     kill,
     compact,
     fork,
@@ -1204,4 +1448,4 @@ const acpEngine = {
   accounts: acpAccounts,
 };
 
-export { acpEngine, AcpClient, agentModeFor, questionsFromSchema, elicitationContent };
+export { acpEngine, AcpClient, agentModeFor, questionsFromSchema, elicitationContent, idleMs as acpIdleMs };
