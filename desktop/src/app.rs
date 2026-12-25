@@ -80,6 +80,8 @@ pub enum Lens {
     Trace,
     Artifacts,
     UniversalArtifacts,
+    /// A web page an agent can drive (the `browser` extension, `browser.rs`).
+    Browser,
 }
 
 pub fn lens_extension(lens: Lens) -> Option<&'static str> {
@@ -87,6 +89,7 @@ pub fn lens_extension(lens: Lens) -> Option<&'static str> {
         Lens::Trace => Some("trace"),
         Lens::Artifacts => Some("artifacts"),
         Lens::UniversalArtifacts => Some("universal-artifacts"),
+        Lens::Browser => Some(crate::browser::EXTENSION),
         _ => None,
     }
 }
@@ -293,6 +296,7 @@ pub struct Hooked {
     pub reply_quote: Option<String>,
     pub artifacts: crate::artifacts::Artifacts,
     pub universal: crate::universal_artifacts::UniversalArtifacts,
+    pub browser: crate::browser::Browser,
     pub usage: Option<serde_json::Value>,
     pub logo: Option<([usize; 6], [rune::Image; 2])>,
     pub handle: Option<AppHandle<Hooked>>,
@@ -658,6 +662,7 @@ impl Hooked {
             reply_quote: None,
             artifacts: Default::default(),
             universal: Default::default(),
+            browser: Default::default(),
             usage: None,
             logo: None,
             handle: None,
@@ -823,6 +828,8 @@ impl Hooked {
         s.term.height = s.prefs.get("termHeight");
         s.term.side = s.prefs.get("termSide").unwrap_or(false);
         s.term.side_w = s.prefs.get("termSideW").unwrap_or(0.0);
+        s.browser.split = s.prefs.get("browserSplit").unwrap_or(false);
+        s.browser.split_w = s.prefs.get("browserSplitW").unwrap_or(0.0);
         s.term.font = s.prefs.get("termFont").unwrap_or(0.0);
         let family: String = s.prefs.get("termFontFamily").unwrap_or_default();
         s.term.family = rune::TextEdit::new(family.clone());
@@ -862,6 +869,7 @@ impl Hooked {
                 Some("trace") => Lens::Trace,
                 Some("artifacts") => Lens::Artifacts,
                 Some("universal-artifacts") => Lens::UniversalArtifacts,
+                Some("browser") => Lens::Browser,
                 _ => Lens::Converse,
             };
         }
@@ -3936,6 +3944,13 @@ fn on_stream_event(
     {
         let n = v["extensionNotify"].take();
         h.update(move |s, _| s.extension_notification(&n));
+        return true;
+    }
+    if payload.starts_with("{\"browserCommand\"")
+        && let Ok(mut v) = serde_json::from_str::<serde_json::Value>(payload)
+    {
+        let cmd = v["browserCommand"].take();
+        h.update(move |s, _| s.browser_command(&cmd));
         return true;
     }
     if payload.starts_with("{\"prApproval\"")

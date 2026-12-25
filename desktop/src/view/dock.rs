@@ -1034,7 +1034,11 @@ fn actions(s: &Hooked, d: &Detail, k: &Kit, layer: &mut Vec<El>) -> El {
 
 pub fn view(s: &Hooked, d: &Detail, k: &Kit, layer: &mut Vec<El>) -> El {
     let with_actions = s.feature("dockActions");
-    if !s.dock_open || s.lens != Lens::Converse || !(with_actions || has_content(d)) {
+    if !s.dock_open
+        || s.lens != Lens::Converse
+        || s.browser_split_shown()
+        || !(with_actions || has_content(d))
+    {
         return el();
     }
     let actions = if with_actions {
