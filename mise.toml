@@ -1,3 +1,7 @@
+[settings]
+# Prebuilt Python (python-build-standalone): compiling from source fails on NixOS (no zlib headers).
+python.compile = false
+
 [tools]
 node = "26"
 # Builds the web app (the desktop app compiled to wasm, desktop/scripts/web) along with the service:
