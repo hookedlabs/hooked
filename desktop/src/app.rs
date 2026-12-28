@@ -82,6 +82,8 @@ pub enum Lens {
     UniversalArtifacts,
     /// A web page an agent can drive (the `browser` extension, `browser.rs`).
     Browser,
+    /// An extension's web lens (`crate::web_lens`), by extension id.
+    Ext(&'static str),
 }
 
 pub fn lens_extension(lens: Lens) -> Option<&'static str> {
@@ -90,6 +92,7 @@ pub fn lens_extension(lens: Lens) -> Option<&'static str> {
         Lens::Artifacts => Some("artifacts"),
         Lens::UniversalArtifacts => Some("universal-artifacts"),
         Lens::Browser => Some(crate::browser::EXTENSION),
+        Lens::Ext(id) => Some(id),
         _ => None,
     }
 }
@@ -113,6 +116,8 @@ pub enum Popup {
     Artifacts,
     /// The Universal Artifacts lens's pick among the session's artifacts.
     UniversalArtifacts,
+    /// A web lens's pick among its items, by extension id.
+    WebLens(&'static str),
     /// New session: the project picker, the provider / model / effort pickers, the modes.
     NewProject,
     NewAgent,
@@ -297,6 +302,7 @@ pub struct Hooked {
     pub artifacts: crate::artifacts::Artifacts,
     pub universal: crate::universal_artifacts::UniversalArtifacts,
     pub browser: crate::browser::Browser,
+    pub web_lenses: crate::web_lens::WebLenses,
     pub usage: Option<serde_json::Value>,
     pub logo: Option<([usize; 6], [rune::Image; 2])>,
     pub handle: Option<AppHandle<Hooked>>,
@@ -663,6 +669,7 @@ impl Hooked {
             artifacts: Default::default(),
             universal: Default::default(),
             browser: Default::default(),
+            web_lenses: Default::default(),
             usage: None,
             logo: None,
             handle: None,

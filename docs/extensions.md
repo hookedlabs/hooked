@@ -44,6 +44,8 @@ desktop app, shown while the extension with that id is on), Artifacts
 (hookedlabs/hooked-ext-artifacts; its session lens is native code of the desktop app too) and Grafana views
 (hookedlabs/hooked-ext-grafana; its floating window and View chips are native code of the apps).
 Desk panel (hookedlabs/hooked-ext-desk-panel) pushes the agents' state to hooked panel tablets.
+PDF (hookedlabs/hooked-ext-pdf) is a web lens (below): the desktop app draws it from the
+extension's routes, with no code of its own.
 Browser (hookedlabs/hooked-ext-browser) gives agents the `browser_*` tools. Its session lens is a
 native web view of the macOS desktop app (`desktop/src/browser.rs`, `desktop/src/webview.rs`): the
 extension sends each step as a `browserCommand` event on `/api/stream` (`{ id, session, op, url?,
@@ -74,7 +76,7 @@ Folders starting with `.` or ending in `.next` / `.prev` are ignored (the stagin
   extension.json     id (= folder), label, version, api, description, icon, default,
                      page { key, order, tint, defaultNav }, desktop { view },
                      requiresCapability, toolsWhen, contributes { sessionMenu: [...],
-                     settingsSection: { title, order, requiresCapability }, lens: { key, label, icon, kbd },
+                     settingsSection: { title, order, requiresCapability }, lens: { key, label, icon, kbd, items },
                      window: {}, toolChip: [...], codeBlock: [...], reviewFilter: [...],
                      tags: [...] }
   README.md          rules and traps of the extension
@@ -131,9 +133,23 @@ Folders starting with `.` or ending in `.next` / `.prev` are ignored (the stagin
     automatic form cannot render (below), placed by `order` (Auto-tags 5, Show your work 6, Remote
     control 10, Digest 20, 5-hour window 30, PR approval gate 40, GitHub 45, Worktree cleanup 50,
     Auto-pull 60, Panels 70).
-  - **Session lens** (`{ key, label, icon, kbd }`): a tab of the session workspace after the core's
+  - **Session lens** (`{ key, label, icon, kbd, items }`): a tab of the session workspace after the core's
     Converse (1), Review (3) and MCP (4). `key` and `kbd` (a digit 2-9) may not be a core lens's.
-    Trace is one.
+    Trace is one. Without `items`, the apps draw it natively (Trace; the Artifacts, Universal
+    Artifacts and Browser lenses, keyed by their extension's id). A digit the desktop app gives one
+    of those (Trace 5, Artifacts 6, Universal Artifacts 7, Browser 8) opens it while its extension
+    is on, and an extension's web lens claiming the same digit only otherwise.
+  - **Web lens** (a lens with `items`, a route of the extension): the desktop app draws it with no
+    code of its own. It asks `GET /api/<id>/<items>?id=<session>` each time the session moves, which
+    answers `{ items: [{ id, name, detail?, url }] }`, oldest first, and shows the tab once the list
+    is not empty. An item that appears while the session is open opens the tab; a menu picks among
+    several. The macOS app lays the item's page over the lens's body in a native web view; elsewhere
+    (the web build, Windows, Linux) it offers the browser. `url` is a path on the service
+    (`/api/<id>/…`, resolved against the service the session runs on) or an absolute `http(s)` URL.
+    The page is a top-level page of hooked's origin: it can call hooked's API as the user, so it
+    must never run what an agent wrote (serve it with a strict CSP, as PDF's viewer does). `icon`
+    names one of the app's icons (`icon_named` in `desktop/src/extensions.rs`). PDF
+    (hookedlabs/hooked-ext-pdf) is one.
   - **Window** (`{ title }`): one floating window, opened with `props` by a tool chip, a code block,
     or the server: `ctx.openWindow(props, { session })` sends the `extensionWindow` event on the
     live stream, and `session` lets a client in incognito skip a window about a session it hides.

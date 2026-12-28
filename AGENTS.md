@@ -277,7 +277,7 @@ Every optional feature is an extension: one folder each (`extensions/<id>/` with
 `extension.json`), switched as a whole in Settings → Extensions (`settings.extensions`). Pages:
 Stats, Digest, Memory, Skills, Prompts, Cron, GitHub, Flows, Learning (off by default: a
 `featureFlags.learning` left on carries over to its switch, `learningFromFlag` in
-`server/settings.js`). Session lens: Trace. Review filter: Hide
+`server/settings.js`). Session lens: Trace, and any extension's web lens (`contributes.lens.items`, `desktop/src/web_lens.rs`: the desktop app draws it with no code of the extension's own; PDF, hookedlabs/hooked-ext-pdf, is one). Review filter: Hide
 tests (desktop app, native and web). Service builds of the desktop app: Client builds (off by default). Agent tools only: Show your work, Panels, Side quests (off by default). The PR approval gate (hookedlabs/hooked-ext-pr-gate), Universal Artifacts (hookedlabs/hooked-ext-universal-artifacts), Artifacts (hookedlabs/hooked-ext-artifacts), Browser (hookedlabs/hooked-ext-browser), Desk panel (hookedlabs/hooked-ext-desk-panel) and Grafana views (hookedlabs/hooked-ext-grafana) are installed from the store: the wait behind the gate (`/api/pr-approval`, answers `extension_off` without the extension) the Universal Artifacts, Artifacts and Browser lenses and the Grafana window (native desktop code, keyed by the extension id) stay in the core. The Browser lens answers the extension's `browserCommand` events (docs/extensions.md).
 Settings and background work: the 5-hour window (`warmup`), Remote control, Auto-pull, Worktree
 cleanup, Auto-tags. Digest, GitHub and Flows are off by default. The full list, the contract and what stays in the core and why are in
