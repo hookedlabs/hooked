@@ -441,32 +441,6 @@ mise run deploy-if-stale || echo "⚠ back end not redeployed, the app may call 
 scripts/install-app --open
 """
 
-# Ends with a restart of the service (no rebuild: switching it to a branch is the launcher's job).
-# Last, after the app is installed and open: the restart can take down the session running this task.
-[tasks.launcher]
-description = "Build hooked-launcher (switch the service between branches, then update the desktop app), install it in /Applications and restart the service"
-dir = "desktop/launcher"
-tools = { resvg = "0.51.0" }
-run = """
-set -e
-../scripts/icons
-cargo build -p hooked-launcher --release
-# A member of the desktop/ workspace: the build lands in the shared target dir, desktop/target.
-APP="../target/hooked-launcher.app"
-rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp ../target/release/hooked-launcher "$APP/Contents/MacOS/"
-cp Info.plist "$APP/Contents/"
-cp ../icons/icon.icns "$APP/Contents/Resources/"
-codesign --force --sign - "$APP"
-osascript -e 'quit app id "dev.qjoly.hooked-launcher"' 2>/dev/null || true
-sleep 1
-rm -rf "/Applications/hooked-launcher.app"
-ditto "$APP" "/Applications/hooked-launcher.app"
-open "/Applications/hooked-launcher.app"
-mise run service-restart
-"""
-
 [tasks.desktop-dev]
 description = "Run the desktop app from source with live editing: body edits patch it in place, others rebuild and relaunch"
 dir = "desktop"

@@ -458,8 +458,9 @@ puts the previous one back. The answer names the id and the commit.
 - The repository is cloned without a prompt (`GIT_TERMINAL_PROMPT=0`): a private repository needs
   credentials that git already has, an SSH key or a credential helper.
 
-The launcher (EXTENSIONS section) also lists the extensions, switches them, and updates or
-uninstalls an installed one. An extension can still be installed by hand: place its folder in
+The launcher ([hookedlabs/hooked-launcher](https://github.com/hookedlabs/hooked-launcher),
+EXTENSIONS section) also lists the extensions, switches them, and updates or uninstalls an
+installed one. An extension can still be installed by hand: place its folder in
 `~/.claude/hooked/extensions` (`HOOKED_EXTENSIONS_DIR`), then call `POST /api/extensions/reload`.
 On an update, the launcher stages the folder as `<id>.next` with an `.origin.json` (repo, ref, path, commit),
 shows the source and commit for confirmation, moves it in place, calls

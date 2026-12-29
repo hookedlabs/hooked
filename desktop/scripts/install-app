@@ -2,9 +2,9 @@
 # Builds the desktop app from desktop/ and installs it as /Applications/hooked.app. The app is
 # reopened if it was running, or always with --open.
 #
-# The one recipe behind `mise run desktop` and hooked-launcher. The launcher embeds this file and
-# feeds it on stdin (`bash -s`) in the branch's desktop/, so a branch that predates it still gets
-# the app installed. cargo (and Zig through it) come from the caller. macOS only.
+# The one recipe behind `mise run desktop` and hooked-launcher (hookedlabs/hooked-launcher). The
+# launcher feeds it on stdin (`bash -s`) in the branch's desktop/: the branch's copy, or the one it
+# embeds for a branch that predates it. cargo (and Zig through it) come from the caller. macOS only.
 set -euo pipefail
 
 BUNDLE_ID=dev.qjoly.hooked-rune
