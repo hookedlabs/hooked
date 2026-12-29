@@ -983,7 +983,7 @@ impl Hooked {
                 d.messages.push(m);
             }
             if args.iter().any(|a| a == "--media-play") {
-                s.players.get(&path, kind == "audio").play();
+                s.players.get(&path, kind == "audio", None).play();
             }
         }
         if let Some(i) = args.iter().position(|a| a == "--pty") {

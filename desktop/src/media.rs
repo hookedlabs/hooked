@@ -11,16 +11,21 @@ use crate::app::Hooked;
 pub struct Players(RefCell<HashMap<String, Player>>);
 
 impl Players {
-    pub fn get(&self, path: &str, audio: bool) -> Player {
+    /// `src` is the URL to stream from (with an `Authorization` value when the service has a
+    /// token) for a session whose files are not on this machine; `None` plays the path itself.
+    pub fn get(&self, path: &str, audio: bool, src: Option<(String, Option<String>)>) -> Player {
         self.0
             .borrow_mut()
             .entry(path.to_string())
-            .or_insert_with(|| {
-                if audio {
-                    Player::audio(path)
-                } else {
-                    Player::file(path)
+            .or_insert_with(|| match src {
+                None if audio => Player::audio(path),
+                None => Player::file(path),
+                Some((url, Some(bearer))) => {
+                    let r = Player::request(url).header("Authorization", bearer);
+                    if audio { r.audio() } else { r.video() }
                 }
+                Some((url, None)) if audio => Player::audio(rune::MediaSource::Url(url)),
+                Some((url, None)) => Player::url(url),
             })
             .clone()
     }
