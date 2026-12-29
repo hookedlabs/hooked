@@ -54,6 +54,7 @@ mod update;
 mod view;
 #[cfg(target_arch = "wasm32")]
 mod web;
+mod web_lens;
 mod webview;
 mod zoom;
 
@@ -199,7 +200,10 @@ fn on_key(s: &mut Hooked, ev: &KeyEvent, tx: &mut Tx) -> bool {
             "7" => Some(Lens::UniversalArtifacts),
             "8" => Some(Lens::Browser),
             _ => None,
-        };
+        }
+        .filter(|l| s.lens_on(*l))
+        // A digit no shown native lens claims may open an extension's web lens.
+        .or_else(|| s.web_lens_for_kbd(t));
         if let Some(l) = lens.filter(|l| s.lens_on(*l)) {
             s.lens = l;
             return true;
@@ -235,6 +239,7 @@ fn poll(s: &mut Hooked, clock: f64, tx: &mut Tx) -> bool {
     changed |= s.ensure_lens();
     s.poll_artifacts();
     s.poll_universal_artifacts();
+    s.poll_web_lenses();
     s.sync_webview();
     changed |= s.sync_browser();
     s.stash_review_place();
