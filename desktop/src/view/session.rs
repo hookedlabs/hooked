@@ -1804,8 +1804,19 @@ fn sent_files(s: &Hooked, k: &Kit, send: &serde_json::Value) -> El {
 
 /// A clip played in place: the video itself (or a strip for audio), play / pause, a bar to seek,
 /// the time, sound for video, and the system player as a fallback.
-fn media_player(s: &Hooked, k: &Kit, path: &str, audio: bool, label: Option<&str>) -> El {
-    let p = s.players.get(path, audio);
+fn media_player(
+    s: &Hooked,
+    k: &Kit,
+    session: &str,
+    path: &str,
+    audio: bool,
+    label: Option<&str>,
+) -> El {
+    let src = (!crate::api::files_are_local(session)).then(|| crate::api::media_url(session, path));
+    let open = src
+        .as_ref()
+        .map_or_else(|| format!("file://{path}"), |(u, _)| u.clone());
+    let p = s.players.get(path, audio, src);
     let (time, dur) = (p.time(), p.duration());
     let frac = dur.filter(|d| *d > 0.0).map_or(0.0, |d| (time / d) as f32);
     let playing = p.is_playing();
@@ -1840,7 +1851,7 @@ fn media_player(s: &Hooked, k: &Kit, path: &str, audio: bool, label: Option<&str
             .on_press(move |s: &mut Hooked| s.toggle_play(&k2)),
         );
     }
-    let (kp, ks, km, ko) = (key.clone(), key.clone(), key.clone(), key.clone());
+    let (kp, ks, km) = (key.clone(), key.clone(), key.clone());
     let bar = el()
         .grow(1.0)
         .min_w(80.0)
@@ -1900,7 +1911,7 @@ fn media_player(s: &Hooked, k: &Kit, path: &str, audio: bool, label: Option<&str
             .build(k),
         );
     }
-    let url = format!("file://{ko}");
+    let url = open;
     controls = controls.child(
         rune_kit::IconButton::new(&icons::LINK)
             .label("Open in the system player")
@@ -1922,7 +1933,7 @@ fn media_player(s: &Hooked, k: &Kit, path: &str, audio: bool, label: Option<&str
     c
 }
 
-fn show_work(s: &Hooked, k: &Kit, show: &serde_json::Value) -> El {
+fn show_work(s: &Hooked, k: &Kit, session: &str, show: &serde_json::Value) -> El {
     let str_of = |key: &str| show[key].as_str().unwrap_or("").to_string();
     let title = Some(str_of("title"))
         .filter(|t| !t.is_empty())
@@ -1960,15 +1971,15 @@ fn show_work(s: &Hooked, k: &Kit, show: &serde_json::Value) -> El {
     if timed {
         let audio = show["kind"] == "audio";
         if before.is_empty() {
-            c = c.child(media_player(s, k, &path, audio, None));
+            c = c.child(media_player(s, k, session, &path, audio, None));
         } else {
             c = c.child(
                 row()
                     .gap(10.0)
                     .items_start()
                     .flex_wrap()
-                    .child(media_player(s, k, &before, audio, Some("Before")))
-                    .child(media_player(s, k, &path, audio, Some("After"))),
+                    .child(media_player(s, k, session, &before, audio, Some("Before")))
+                    .child(media_player(s, k, session, &path, audio, Some("After"))),
             );
         }
     }
@@ -2586,7 +2597,7 @@ fn tool_chip(s: &Hooked, session: &str, t: &Tool, k: &Kit, key: String) -> El {
         chip = chip.child(sent_files(s, k, send));
     }
     if let Some(show) = t.show.as_ref() {
-        chip = chip.child(show_work(s, k, show));
+        chip = chip.child(show_work(s, k, session, show));
     }
     chip
 }

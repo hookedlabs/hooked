@@ -291,6 +291,44 @@ pub fn base_of(session: &str) -> String {
     crate::remote::instance_of(session).map_or_else(base, |i| i.url)
 }
 
+/// Whether the files of `session` sit on this machine's disk: no remote instance, and the
+/// service is this machine's. Anywhere else (and on the web) a clip plays over HTTP.
+pub fn files_are_local(session: &str) -> bool {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = session;
+        false
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        machine_of(session).is_none() && is_loopback(&base())
+    }
+}
+
+/// Whether a base URL names this machine.
+fn is_loopback(base: &str) -> bool {
+    let rest = base.split_once("://").map_or(base, |(_, r)| r);
+    let authority = rest.split('/').next().unwrap_or("");
+    // `[::1]:4123` splits on its last colon; a bare `[::1]` keeps its brackets.
+    let host = authority.rsplit_once(':').map_or(authority, |(h, p)| {
+        if !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()) { h } else { authority }
+    });
+    matches!(host, "localhost" | "127.0.0.1" | "[::1]")
+}
+
+/// Where a clip of `session` is played from, with the service's credential when it has one:
+/// the file may well be on another machine, so it goes through `/api/user-file`.
+pub fn media_url(session: &str, path: &str) -> (String, Option<String>) {
+    let b = base_of(session);
+    let url = format!("{b}/api/user-file?session={}&agent=&path={}", enc(session), enc(path));
+    // HTML media elements cannot send headers, so the web relies on its cookie instead.
+    #[cfg(target_arch = "wasm32")]
+    let bearer = None;
+    #[cfg(not(target_arch = "wasm32"))]
+    let bearer = Target::at(&b, "").bearer();
+    (url, bearer)
+}
+
 pub fn get(path: &str) -> Result<Value, String> {
     let t = target(path, None)?;
     t.read(t.send(None, TIMEOUT))
@@ -2207,6 +2245,15 @@ mod tests {
 
     const OK: &str = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{\"ok\":true}";
     const REFUSED: &str = "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nX-Hooked-Auth: tokens\r\nContent-Length: 46\r\nConnection: close\r\n\r\n{\"ok\":false,\"error\":\"authentication required\"}";
+
+    #[test]
+    fn a_clip_plays_from_disk_only_when_the_service_is_this_machine() {
+        assert!(is_loopback("http://localhost:4123"));
+        assert!(is_loopback("http://127.0.0.1:4123"));
+        assert!(is_loopback("http://[::1]:4123"));
+        assert!(!is_loopback("http://mini.lan:4123"));
+        assert!(!is_loopback("https://hooked.example.com"));
+    }
 
     #[test]
     fn every_request_carries_the_token_when_there_is_one() {
