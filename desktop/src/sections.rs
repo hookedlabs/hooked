@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use crate::api::{self, Session};
 use crate::app::Hooked;
 use crate::fmt;
@@ -92,6 +94,16 @@ pub fn busy_away<'a>(
         .iter()
         .copied()
         .filter(|s| awake(s) && is_busy(s))
+        .collect()
+}
+
+/// What a group lists under Working: its one busy member alone, several under their mother.
+pub fn working_rows<'a>(mother: &'a Session, busy: &[&'a Session]) -> Vec<&'a Session> {
+    if busy.len() < 2 || busy.iter().any(|x| x.id == mother.id) {
+        return busy.to_vec();
+    }
+    std::iter::once(mother)
+        .chain(busy.iter().copied())
         .collect()
 }
 
@@ -221,23 +233,23 @@ impl Hooked {
                 push(sec, u);
                 continue;
             }
+            let away_ids: HashSet<String> = away.iter().map(|x| x.id.clone()).collect();
+            let shown = working_rows(u.mother, &away);
+            for mut w in self.units(&shown) {
+                // The mother heads her busy members there without being one of them.
+                w.away = shown
+                    .iter()
+                    .filter(|x| !away_ids.contains(&x.id))
+                    .map(|x| x.id.clone())
+                    .collect();
+                push(Section::Working, w);
+            }
             let rest: Vec<&Session> = members
                 .iter()
                 .copied()
-                .filter(|x| !away.iter().any(|a| a.id == x.id))
+                .filter(|x| !away_ids.contains(&x.id))
                 .collect();
-            for x in &away {
-                push(
-                    Section::Working,
-                    Unit {
-                        mother: x,
-                        children: Vec::new(),
-                        depth: Default::default(),
-                        away: Default::default(),
-                    },
-                );
-            }
-            u.away = away.iter().map(|x| x.id.clone()).collect();
+            u.away = away_ids;
             push(section_of(&rest, is_archived, is_snoozed), u);
         }
         for u in self.units(archived) {
@@ -450,6 +462,22 @@ mod tests {
         assert!(away(&[&s("m", "working"), &c1], &[]).is_empty());
         assert!(away(&[&c1, &c2], &["c2"]).is_empty());
         assert!(away(&[&c1], &[]).is_empty());
+    }
+
+    #[test]
+    fn busy_members_go_to_working_alone_or_together_under_their_mother() {
+        let rows = |mother: &Session, busy: &[&Session]| -> Vec<String> {
+            working_rows(mother, busy)
+                .iter()
+                .map(|x| x.id.clone())
+                .collect()
+        };
+        let (m, c1, c2) = (s("m", "idle"), s("c1", "working"), s("c2", "background"));
+        assert_eq!(rows(&m, &[&c1]), ["c1"]);
+        assert_eq!(rows(&m, &[&c1, &c2]), ["m", "c1", "c2"]);
+        let busy_m = s("m", "working");
+        assert_eq!(rows(&busy_m, &[&busy_m]), ["m"]);
+        assert_eq!(rows(&busy_m, &[&busy_m, &c1]), ["m", "c1"]);
     }
 
     #[test]
