@@ -97,7 +97,8 @@ describe('the bundled extensions in the registry', () => {
     expect(listed.rejected).toEqual([]);
     expect(listed.extensions.map((e) => e.id)).toEqual(FOLDERS);
     for (const e of listed.extensions) expect(e, e.id).toMatchObject({ legacy: false, source: 'bundled', errors: [] });
-    expect(ext.reservedTags()).toEqual(['incognito', 'pr-approved', 'pr-changes-requested']);
+    // The core's own tag, plus those the bundled extensions contribute (an installed one adds its own).
+    expect(ext.reservedTags()).toEqual([...new Set(['incognito', ...MANIFESTS.flatMap((m) => m.contributes?.tags || [])])].sort());
     const tools = listed.extensions.flatMap((e) => e.tools);
     expect(new Set(tools).size).toBe(tools.length);
     delete globalThis[Symbol.for('hooked.extensions')];

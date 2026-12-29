@@ -1,6 +1,8 @@
 /*
  * Node-side enrollment: what `mise run hub-join` / `hub-status` / `hub-leave` do
- * (scripts/hub-*.mjs are thin wrappers around runJoin / runStatus / runLeave).
+ * (scripts/hub-*.mjs are thin wrappers around runJoin / runStatus / runLeave), and what the
+ * container entrypoint runs when an Eclipse Che workspace joins its hub. It writes hub.json, which
+ * the node extension (hookedlabs/hooked-ext-node, installed from the store) reads.
  *
  * Runs under plain node, outside Vite: node stdlib and pure helpers only. Never import
  * modules/index.js, server/auth.js or anything that reaches import.meta.glob from here.
@@ -336,7 +338,7 @@ export async function runJoin(argv, { env = process.env, out = console.log, err 
   const st = last.info?.hub?.status;
   if (st === 'direct') out(`Direct mode active: ${hubUrl} calls this node at ${direct?.url || '(its URL)'}. Check the hub's Machines page for its status.`);
   else if (st === 'connected') out(`Tunnel connected to ${hubUrl}.`);
-  else if (last.status === 404) out('The node extension is off on this hooked (Settings → Extensions): switch it on to connect.');
+  else if (last.status === 404) out('The node extension is not installed or off on this hooked: install it from the Store tab of Settings → Extensions, and switch it on to connect.');
   else out(`Tunnel not connected yet (status: ${st || 'unknown'}). Check \`mise run hub-status\` and hooked's logs.`);
   return 0;
 }
@@ -364,7 +366,7 @@ export async function runStatus(argv, { env = process.env, out = console.log, er
   const live = await readNodeInfo(localCandidates({ localUrl: args.flags['local-url'], fileLocalUrl: hub?.localUrl, env }), { env });
   if (live.unreachable) { out('hooked:  not running (or not reachable)'); return 1; }
   if (!live.info) {
-    out(live.status === 404 ? `hooked:  running at ${live.base}, node extension off (Settings → Extensions)` : `hooked:  ${live.base} answered ${live.status} to /api/node/info${isAuthRefusal(live.status) ? ' (auth on: set HOOKED_TOKEN)' : ''}`);
+    out(live.status === 404 ? `hooked:  running at ${live.base}, node extension not installed or off (Settings → Extensions)` : `hooked:  ${live.base} answered ${live.status} to /api/node/info${isAuthRefusal(live.status) ? ' (auth on: set HOOKED_TOKEN)' : ''}`);
     return 1;
   }
   const h = live.info.hub;

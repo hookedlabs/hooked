@@ -76,9 +76,10 @@ describe('MCP show tools and instructions (extensions show-work, pr-gate)', () =
     }).toString();
     return JSON.parse(out.split('\n')[0]).result;
   };
-  const SHOW = path.resolve('extensions/show-work/tools.cjs');
+  // show-work and digest left the bundle: their copy in test/fixtures/moved-extensions.
+  const SHOW = path.resolve('test/fixtures/moved-extensions/show-work/tools.cjs');
   it('lists show_image / show_video / show_audio only when hooked passes the extension, after get_digest', () => {
-    const names = rpc('tools/list', { HOOKED_EXTENSION_TOOLS: [path.resolve('extensions/digest/tools.cjs'), SHOW].join(',') }).tools.map((t) => t.name);
+    const names = rpc('tools/list', { HOOKED_EXTENSION_TOOLS: [path.resolve('test/fixtures/moved-extensions/digest/tools.cjs'), SHOW].join(',') }).tools.map((t) => t.name);
     expect(names.slice(names.indexOf('get_digest'), names.indexOf('get_digest') + 4)).toEqual(['get_digest', 'show_image', 'show_video', 'show_audio']);
     expect(rpc('tools/list', {}).tools.map((t) => t.name)).not.toContain('show_image');
   });
@@ -107,7 +108,8 @@ describe('MCP show tools and instructions (extensions show-work, pr-gate)', () =
 describe('MCP server started by hand (no HOOKED_EXTENSION_TOOLS)', () => {
   const list = (settings) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hsw-mcp-'));
-    fs.mkdirSync(path.join(dir, 'extensions'));
+    // Show your work installed, as from the store (hookedlabs/hooked-ext-show-work).
+    fs.cpSync(path.resolve('test/fixtures/moved-extensions/show-work'), path.join(dir, 'extensions', 'show-work'), { recursive: true });
     if (settings) fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify(settings));
     const env = { ...process.env, HOOKED_DATA_DIR: dir, HOOKED_EXTENSIONS_DIR: path.join(dir, 'extensions') };
     delete env.HOOKED_EXTENSION_TOOLS;

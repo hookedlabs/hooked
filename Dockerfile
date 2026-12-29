@@ -15,6 +15,18 @@ ARG HOOKED_BUILD_COMMIT=
 ARG HOOKED_BUILD_TIME=
 RUN sh desktop/scripts/web
 
+# Machines (the hub extension) and Node live in their own repositories. A hub in Kubernetes and the
+# Eclipse Che workspaces it creates run this image (deploy/helm/hooked, the hub extension's CHE.md),
+# so both are baked in at a release, bundled as they were before they moved.
+FROM node:26-bookworm-slim AS extensions
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
+ARG HUB_EXTENSION_VERSION=1.0.0
+ARG NODE_EXTENSION_VERSION=1.0.0
+RUN git clone --quiet --depth 1 --branch "v${HUB_EXTENSION_VERSION}" https://github.com/hookedlabs/hooked-ext-hub /extensions/hub \
+  && git clone --quiet --depth 1 --branch "v${NODE_EXTENSION_VERSION}" https://github.com/hookedlabs/hooked-ext-node /extensions/node \
+  && rm -rf /extensions/*/.git
+
 FROM node:26-bookworm-slim AS build
 # node-pty has no Linux prebuild: it compiles.
 RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ git ca-certificates \
@@ -68,10 +80,13 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/package.json ./
 COPY hook.cjs install.cjs statusline-tap.sh ./
 COPY scripts/provider-login.mjs ./scripts/
+# What the entrypoint runs when an Eclipse Che workspace joins its hub.
+COPY scripts/hub ./scripts/hub
 COPY mcp ./mcp
 COPY pi-package ./pi-package
 # Extensions load at runtime from here.
 COPY extensions ./extensions
+COPY --from=extensions /extensions ./extensions
 COPY --chmod=0755 deploy/container/entrypoint.sh /usr/local/bin/hooked-entrypoint
 
 # The Agent SDK ships the Claude Code binary; expose it as `claude` (claude -p, claude mcp, /login).

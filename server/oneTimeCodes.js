@@ -1,7 +1,7 @@
 /*
  * One-time codes and failed-attempt limits, shared by everything that trades a short code for a
  * credential: the pairing codes of the apps (server/pairing.js), the hub's enrolment codes
- * (extensions/hub/server/enroll.js, through ctx), and the password login's limit (server/auth.js).
+ * (the hub extension's server/enroll.js, hookedlabs/hooked-ext-hub, through ctx), and the password login's limit (server/auth.js).
  *
  *   createCodeStore(key, { ttlMs, maxTtlMs, maxPending })
  *     → { create(meta, { ttlMs }), list(), cancel(id), match(rawCode), consume(id), clear(), records() }

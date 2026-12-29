@@ -23,7 +23,7 @@ if [ -n "$HOOKED_HUB_ENROLL_CODE" ] && [ -n "$HOOKED_HUB_URL" ]; then
   hub_dir="${HOOKED_DATA_DIR:-$HOME/.claude/hooked}"
   if [ ! -s "$hub_dir/hub.json" ]; then
     APP="$APP" node --input-type=module -e '
-      const { runJoin } = await import(process.env.APP + "/extensions/node/lib/enroll.js");
+      const { runJoin } = await import(process.env.APP + "/scripts/hub/enroll.js");
       const e = process.env;
       const argv = [e.HOOKED_HUB_URL, "--code", e.HOOKED_HUB_ENROLL_CODE, "--name", e.HOOKED_NODE_ID, "--drive"];
       if (e.HOOKED_NODE_LABEL) argv.push("--label", e.HOOKED_NODE_LABEL);

@@ -1,21 +1,20 @@
 /*
- * Node-side enrollment (extensions/node/lib/enroll.js, behind `mise run hub-join|hub-status|hub-leave`):
- * against a temporary HOOKED_DATA_DIR and stub node:http servers playing the hub and the local hooked.
+ * Node-side enrollment (scripts/hub/enroll.js, behind `mise run hub-join|hub-status|hub-leave` and the
+ * container entrypoint): against a temporary HOOKED_DATA_DIR and stub node:http servers playing the
+ * hub and the local hooked. The node extension (hookedlabs/hooked-ext-node) reads the hub.json it
+ * writes; that side is tested there, on the same shapes.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 // Test credentials are generated per run: no literal in the repo looks like a secret.
 const fake = (prefix = '') => prefix + randomBytes(9).toString('base64url');
 const NODE_TOKEN = fake('hkn_');
-import { parseArgs, parseAllow, UsageError, writeFileAtomic, localCandidates, enableFlagViaApi, enableFlagInFile, runJoin, runStatus, runLeave } from '../lib/enroll.js';
-import { hubUrlProblem } from '../lib/hubUrl.js';
-import { resolveHubConfig } from '../server/config.js';
-const { installNodeContext } = await import('./context.mjs');
-const CTX = await installNodeContext();
+import { parseArgs, parseAllow, UsageError, writeFileAtomic, localCandidates, enableFlagViaApi, enableFlagInFile, runJoin, runStatus, runLeave, directUrlProblem } from '../scripts/hub/enroll.js';
+import { hubUrlProblem } from '../scripts/hub/hubUrl.js';
 
 // A stub server: `routes['METHOD /path'] = (req, body) => [status, json]`; records every request.
 async function stub(routes) {
@@ -102,13 +101,12 @@ describe('parseArgs', () => {
   });
 });
 
-describe('hub URL rule (shared with config.js)', () => {
+describe('hub URL rule (shared with the node extension)', () => {
   it('takes https and loopback http only', () => {
     expect(hubUrlProblem('https://hub.example')).toBeNull();
     expect(hubUrlProblem('http://127.0.0.1:4190')).toBeNull();
     expect(hubUrlProblem('http://[::1]:1')).toBeNull();
     expect(hubUrlProblem('http://hub.example')).toMatch(/plain http/);
-    expect(resolveHubConfig({ file: { hubUrl: 'http://hub.example', token: 't' } }).error).toMatch(/plain http/);
   });
 });
 
@@ -119,9 +117,10 @@ describe('--allow and the cluster rule (Che workspaces)', () => {
     expect(parseAllow('launch,nope').error).toMatch(/nope/);
   });
   it('accepts plain http to a cluster Service with HOOKED_HUB_CLUSTER_HTTP=1', () => {
-    const file = { hubUrl: 'http://hooked.ns.svc:4123', token: 't', nodeId: 'che-1' };
-    expect(resolveHubConfig({ file }).error).toMatch(/plain http/);
-    expect(resolveHubConfig({ file, env: { HOOKED_HUB_CLUSTER_HTTP: '1' } }).config).toMatchObject({ hubUrl: 'http://hooked.ns.svc:4123', nodeId: 'che-1' });
+    expect(hubUrlProblem('http://hooked.ns.svc:4123')).toMatch(/plain http/);
+    expect(hubUrlProblem('http://hooked.ns.svc:4123', { cluster: true })).toBeNull();
+    expect(hubUrlProblem('http://hooked.ns.svc.cluster.local:4123', { cluster: true })).toBeNull();
+    expect(hubUrlProblem('http://hub.example', { cluster: true })).toMatch(/plain http/);
   });
 });
 
@@ -190,8 +189,6 @@ describe('hub-join', () => {
     expect(lh.state.settings.featureFlags).toEqual({ dockActions: true });
     expect(lh.state.settings.extensions).toEqual({ node: true });
     expect(lines()).toMatch(/Tunnel connected/);
-    // What the node module will read back.
-    expect(resolveHubConfig({ file: JSON.parse(fs.readFileSync(hubFile, 'utf8')), env: {} }).config).toMatchObject({ nodeId: 'mybox', token: NODE_TOKEN });
   });
 
   it('--allow and --drive: a Che workspace that lets the hub launch and turns remote driving on', async () => {
@@ -298,5 +295,72 @@ describe('hub-leave', () => {
     expect(fs.existsSync(path.join(dir, 'hub.json'))).toBe(false);
     expect(fs.existsSync(tokenFile)).toBe(false);
     expect(lines()).toMatch(/not running/);
+  });
+});
+
+// ─── hub-join --direct ───────────────────────────────────────────────────────────────────────
+
+const sha256 = (v) => createHash('sha256').update(v).digest('hex');
+const ALLOW_OFF = { terminal: false, runCommand: false, launch: false, bypassPermissions: false };
+
+describe('hub-join --direct', () => {
+  let dir, env, out, servers;
+  const io = () => ({ env, out: (s) => out.push(s), err: (s) => out.push(s), hostname: 'srv', pollTimeoutMs: 1000, pollIntervalMs: 50 });
+  const lines = () => out.join('\n');
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hooked-direct-join-'));
+    env = { HOOKED_DATA_DIR: dir, HOOKED_PORT: '9' };
+    out = [];
+    servers = [];
+  });
+  afterEach(async () => {
+    await Promise.all(servers.map((s) => s.close()));
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const serve = async (routes) => { const s = await stub(routes); servers.push(s); return s; };
+  const hubRoutes = { 'POST /api/hub/enroll': (req, body) => [200, { ok: true, nodeId: body.nodeId, token: NODE_TOKEN, mode: body.mode }] };
+
+  it('checks the URL rule', () => {
+    expect(directUrlProblem('https://srv.example:4123')).toBeNull();
+    expect(directUrlProblem('http://localhost:4181')).toBeNull();
+    expect(directUrlProblem('http://192.168.0.2:4123')).toMatch(/plain http/);
+  });
+
+  it('refuses while the local auth is off, before spending the code', async () => {
+    const hub = await serve(hubRoutes);
+    expect(await runJoin([hub.url, '--code', 'ABCD-EFGH', '--direct', 'https://srv.example'], io())).toBe(1);
+    expect(lines()).toMatch(/authentication is off/);
+    expect(hub.calls).toHaveLength(0);
+    expect(fs.existsSync(path.join(dir, 'hub.json'))).toBe(false);
+  });
+
+  it('refuses a plain-http LAN URL', async () => {
+    fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ auth: 'tokens' }));
+    expect(await runJoin(['https://hub.example', '--code', 'ABCD-EFGH', '--direct', 'http://10.0.0.5:4123'], io())).toBe(2);
+    expect(lines()).toMatch(/plain http/);
+  });
+
+  it('enrols in direct mode: sends the hub token, keeps only its hash', async () => {
+    fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ auth: 'tokens', featureFlags: { dockActions: true } }));
+    const hub = await serve(hubRoutes);
+    expect(await runJoin([hub.url, '--code', 'ABCD-EFGH', '--direct', 'https://srv.example:4123/'], io())).toBe(0);
+    const sent = hub.calls[0].body;
+    expect(sent).toMatchObject({ code: 'ABCD-EFGH', nodeId: 'srv', mode: 'direct', url: 'https://srv.example:4123', hubToken: expect.stringMatching(/^hkh_[A-Za-z0-9_-]{43}$/) });
+    const hubJson = JSON.parse(fs.readFileSync(path.join(dir, 'hub.json'), 'utf8'));
+    expect(hubJson).toMatchObject({ nodeId: 'srv', hubUrl: hub.url, mode: 'direct', tunnel: false, url: 'https://srv.example:4123', hubTokenHash: sha256(sent.hubToken), allow: ALLOW_OFF });
+    expect(JSON.stringify(hubJson)).not.toContain(sent.hubToken);
+    expect(fs.readFileSync(path.join(dir, 'hub-token'), 'utf8').trim()).toBe(NODE_TOKEN);
+    expect(fs.statSync(path.join(dir, 'hub.json')).mode & 0o777).toBe(0o600);
+    // hooked is down: the switch went into settings.json, the other keys kept.
+    const settings = JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8'));
+    expect(settings).toMatchObject({ auth: 'tokens', featureFlags: { dockActions: true }, extensions: { node: true } });
+  });
+
+  it('hub-status reports direct mode and exits 0', async () => {
+    fs.writeFileSync(path.join(dir, 'hub.json'), JSON.stringify({ nodeId: 'srv', hubUrl: 'https://hub.example', mode: 'direct', tunnel: false, url: 'https://srv.example', hubTokenHash: 'a'.repeat(64) }));
+    const local = await serve({ 'GET /api/node/info': () => [200, { id: 'srv', hub: { url: 'https://hub.example', status: 'direct', mode: 'direct', lastContact: null } }] });
+    expect(await runStatus(['--local-url', local.url], io())).toBe(0);
+    expect(lines()).toMatch(/Mode: +direct/);
+    expect(lines()).toMatch(/Direct: +active/);
   });
 });

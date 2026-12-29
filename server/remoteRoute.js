@@ -16,7 +16,7 @@
  *   - V1 is read-only: a write to a remote session is refused unless `multiMachineDrive` is on. Its
  *     shells (`/api/terminal*`) follow the V1 rule of machine-bound paths (read local, write
  *     refused) until then; with the flag on they are forwarded, and the node decides
- *     (hub.json `allow.terminal` / `allow.runCommand`, extensions/node/server/filter.js).
+ *     (hub.json `allow.terminal` / `allow.runCommand`, the node extension's server/filter.js).
  *
  * Pure: the owner map is consulted through `ownerOf`. The caller (src/hooks.server.js) only asks
  * once a session source is registered, so a hooked without nodes never gets here.
@@ -144,7 +144,7 @@ function relayResponse(res) {
   return new Response(empty ? null : res.body, { status: res.status, statusText: res.statusText, headers });
 }
 
-// A refusal from the machine itself (its filter, extensions/node/server/filter.js: driving off over
+// A refusal from the machine itself (its filter, the node extension's server/filter.js: driving off over
 // there, a route its hub.json `allow` keeps closed…) says which machine refused: the node's message
 // alone ("remote driving is off on this node") would read as this hub's.
 async function relayFromMachine(res, label) {

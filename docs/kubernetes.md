@@ -74,6 +74,10 @@ auth:
   passwordSecret: { name: hooked-auth, key: password }
 ```
 
+The image bakes in the Machines (`hub`) and Node extensions, which live in their own repositories
+(hookedlabs/hooked-ext-hub, hookedlabs/hooked-ext-node), at the release the `Dockerfile` names: the
+switch above is all a hub needs, and the Eclipse Che workspaces it creates find Node there.
+
 ## Behind an authenticating proxy
 
 An OIDC proxy in front of hooked (oauth2-proxy as a Traefik forwardAuth, for one) can sign the owner
@@ -163,4 +167,4 @@ che:
 This binds the pod's ServiceAccount a Role on `devworkspaces` in that namespace and mounts its token,
 which the sessions in the pod can read too: keep that namespace for these workspaces. Claude's
 credentials reach the workspaces through an automount Secret in that namespace. Details, the
-workspace lifecycle and the idle rules: [`extensions/hub/CHE.md`](../extensions/hub/CHE.md).
+workspace lifecycle and the idle rules: [the hub extension's `CHE.md`](https://github.com/hookedlabs/hooked-ext-hub/blob/main/CHE.md).

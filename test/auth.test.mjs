@@ -243,6 +243,26 @@ describe('guardDecision', () => {
   });
 });
 
+// A principal's own `check` (the node extension's direct mode holds the hub to its rules with it).
+describe('guardDecision: a principal\'s own check', () => {
+  const refuseWrites = { kind: 'hub', id: 'h', scopes: ['read', 'drive'], via: 'bearer', check: (m) => (m === 'GET' ? null : { status: 403, error: 'no writes' }) };
+
+  it('refuses with the check\'s answer, after authentication, in every mode', () => {
+    expect(auth.guardDecision({ mode: 'tokens', method: 'GET', pathname: '/api/sessions', principal: refuseWrites })).toEqual({ allow: true });
+    expect(auth.guardDecision({ mode: 'tokens', method: 'POST', pathname: '/api/sessions', principal: refuseWrites })).toEqual({ allow: false, status: 403, error: 'no writes' });
+    expect(auth.guardDecision({ mode: 'login', method: 'DELETE', pathname: '/api/x', principal: refuseWrites })).toMatchObject({ allow: false, status: 403 });
+    expect(auth.guardDecision({ mode: 'off', method: 'POST', pathname: '/api/x', principal: refuseWrites })).toMatchObject({ allow: false, status: 403 });
+  });
+
+  it('a throwing check refuses; no check changes nothing', () => {
+    const broken = { ...refuseWrites, check: () => { throw new Error('x'); } };
+    expect(auth.guardDecision({ mode: 'tokens', pathname: '/api/x', principal: broken })).toMatchObject({ allow: false, status: 403 });
+    const device = { kind: 'device', id: 'd', scopes: ['read', 'drive'], via: 'bearer' };
+    expect(auth.guardDecision({ mode: 'tokens', method: 'POST', pathname: '/api/x', principal: device })).toEqual({ allow: true });
+    expect(auth.guardDecision({ mode: 'tokens', pathname: '/api/x' })).toMatchObject({ allow: false, status: 401 });
+  });
+});
+
 describe('credential management access', () => {
   const user = { kind: 'user', id: 'owner', scopes: ['admin'] };
   const dev = { kind: 'device', id: 'd', scopes: ['read', 'drive'] };

@@ -1,6 +1,8 @@
 /*
- * Pure rules shared by the node module (server/config.js) and the enrollment scripts
- * (scripts/hub-*.mjs, which run under plain node): node stdlib only, nothing that needs Vite.
+ * Pure rules of the enrollment scripts (scripts/hub-*.mjs, which run under plain node): node stdlib
+ * only, nothing that needs Vite. The same rules as lib/hubUrl.js of the hub and node extensions
+ * (hookedlabs/hooked-ext-hub, hookedlabs/hooked-ext-node), which apply them to the hub.json these
+ * scripts write: change the three copies together.
  */
 
 // A node id: lowercase letters, digits, ".", "_", "-", 1 to 63 characters.

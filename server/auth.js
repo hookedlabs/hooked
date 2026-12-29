@@ -368,7 +368,7 @@ function originMatches({ origin, referer, host, forwardedHost }) {
 }
 
 // Paths that never need a principal: the login endpoint, the pairing-code exchange
-// (server/pairing.js) and the hub's node enrolment (extensions/hub/api.js), where the one-time code is
+// (server/pairing.js) and the hub's node enrolment (the hub extension's api.js, hookedlabs/hooked-ext-hub), where the one-time code is
 // the credential, and static files.
 const EXEMPT_PATHS = new Set(['/api/auth/login', '/api/auth/pair', '/api/hub/enroll', '/favicon.ico', '/manifest.webmanifest', '/service-worker.js', '/robots.txt']);
 const EXEMPT_PREFIXES = ['/_app/', '/fonts/', '/icon'];
@@ -396,7 +396,7 @@ const guardPath = (p) => (p.startsWith('/n/') ? (/^\/n\/[^/]+(\/api(?:\/.*)?)$/.
  */
 function guardDecision({ mode, method = 'GET', pathname = '/', principal = null, origin = null, referer = null, host = null, forwardedHost = null }) {
   // ── principal check hook ── A principal that carries its own rule is held to it whatever the
-  // mode, before anything else (extensions/node/server/direct.js: what a direct-mode hub may ask).
+  // mode, before anything else (the node extension's server/direct.js, hookedlabs/hooked-ext-node: what a direct-mode hub may ask).
   if (principal && typeof principal.check === 'function') {
     let r;
     try { r = principal.check(String(method).toUpperCase(), pathname); } catch (_) { r = { status: 403, error: 'refused' }; }
@@ -410,7 +410,7 @@ function guardDecision({ mode, method = 'GET', pathname = '/', principal = null,
   if (!principal) return { allow: false, status: 401, error: 'authentication required' };
   // A node's credentials open its tunnel to the hub (channel, responses, chunks, probe) and
   // nothing else; the tunnel handlers check the token and X-Hooked-Node themselves.
-  // With the owner's cross-node grant (scope 'cross-node', extensions/hub/server/nodes.js), it may
+  // With the owner's cross-node grant (scope 'cross-node', the hub extension's server/nodes.js), it may
   // also list the machines and call one through the hub (/api/hub/cross/…), and nothing more.
   if (principal.kind === 'node') {
     if (pathname === '/api/hub/tunnel' || pathname.startsWith('/api/hub/tunnel/')) return { allow: true };
