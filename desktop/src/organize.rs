@@ -66,7 +66,7 @@ pub struct Unit<'a> {
     pub children: Vec<&'a Session>,
     /// Nesting level of each child, counting only the ancestors in the list.
     pub depth: HashMap<String, u8>,
-    /// Members also listed on their own under Working, greyed out here.
+    /// Members listed in another section, greyed out here.
     pub away: HashSet<String>,
 }
 
