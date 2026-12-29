@@ -277,12 +277,49 @@ Every optional feature is an extension: one folder each (`extensions/<id>/` with
 `extension.json`), switched as a whole in Settings → Extensions (`settings.extensions`). Pages:
 Stats, Memory, Skills, Prompts, Cron, Learning (off by default: a
 `featureFlags.learning` left on carries over to its switch, `learningFromFlag` in
-`server/settings.js`). Session lens: Trace, and any extension's web lens (`contributes.lens.items`, `desktop/src/web_lens.rs`: the desktop app draws it with no code of the extension's own; PDF, hookedlabs/hooked-ext-pdf, is one). Review filter: Hide
-tests (desktop app, native and web). Service builds of the desktop app: Client builds (off by default). Agent tools only: Panels, Side quests (off by default). The PR approval gate (hookedlabs/hooked-ext-pr-gate), Universal Artifacts (hookedlabs/hooked-ext-universal-artifacts), Artifacts (hookedlabs/hooked-ext-artifacts), Browser (hookedlabs/hooked-ext-browser), Desk panel (hookedlabs/hooked-ext-desk-panel), Grafana views (hookedlabs/hooked-ext-grafana), Digest, GitHub, Flows, Show your work, Remote control, Machines and Node (hookedlabs/hooked-ext-digest, -github, -flows, -show-work, -remote-control, -hub, -node) are installed from the store: the wait behind the gate (`/api/pr-approval`, answers `extension_off` without the extension) the Universal Artifacts, Artifacts and Browser lenses and the Grafana window (native desktop code, keyed by the extension id) stay in the core. The Browser lens answers the extension's `browserCommand` events (docs/extensions.md). Also in the core, keyed by id or needed without the extension: the native Digest, GitHub, Flows and Machines pages and settings sections, the `/api/pr-watch` forward, the media cards of `show_*` calls (`toolShowWork`, `/api/user-file`), hiding remote-control sessions (`HOOKED_RC`), the multi-machine plumbing of the core (auth kinds, `/n/<node>/` proxy, session sources) and the `mise run hub-join` CLI (`scripts/hub/`). The container image bakes Machines and Node in at a release (`Dockerfile`), for Kubernetes and Che workspaces.
-Settings and background work: the 5-hour window (`warmup`), Auto-pull, Worktree
-cleanup, Auto-tags. The full list, the contract and what stays in the core and why are in
-`docs/extensions.md`. Each extension's README holds its own rules and traps; read it before
-touching the extension.
+`server/settings.js`). Session lens: Trace, and any extension's web lens (`contributes.lens.items`,
+`desktop/src/web_lens.rs`: the desktop app draws it with no code of the extension's own). Review
+filter: Hide tests (desktop app, native and web). Service builds of the desktop app: Client builds
+(off by default). Agent tools only: Panels, Side quests (off by default). Settings and background
+work: the 5-hour window (`warmup`), Auto-pull, Worktree cleanup, Auto-tags. The full list, the
+contract and what stays in the core and why are in `docs/extensions.md`. Each bundled extension's
+README holds its own rules and traps; read it before touching the extension.
+
+### Extensions in their own repositories
+
+The other extensions live in their own hookedlabs repositories and are installed from the store
+(`hookedlabs/hooked-extensions`). Each repository's `AGENTS.md` holds its rules and traps; this file
+does not repeat them. Some of their code stays here, keyed by the extension id or needed without the
+extension:
+
+| Extension | Repository | Code in this repository |
+|---|---|---|
+| `artifacts` | hooked-ext-artifacts | `desktop/src/artifacts.rs`, `desktop/src/view/artifacts.rs`, `desktop/src/webview.rs`, `withTerminalTools` (`server/agent.js`) |
+| `browser` | hooked-ext-browser | `desktop/src/browser.rs`, `desktop/src/view/browser.rs`, `desktop/src/webview.rs` (the `browserCommand` events) |
+| `desk-panel` | hooked-ext-desk-panel | none |
+| `digest` | hooked-ext-digest | the native Digest page and settings section, `DIGEST_PROMPT_PREFIX` (`server/config.js`) |
+| `flows` | hooked-ext-flows | the Flows page, `desktop/src/flows.rs`, which ports the extension's `lib/flows.js` |
+| `github` | hooked-ext-github | the native GitHub page and settings section, `desktop/src/ghwatch.rs`, the `/api/pr-watch` forward |
+| `grafana` | hooked-ext-grafana | the query window, `desktop/src/querywin.rs`, the `/api/query-result` forward |
+| `hub` | hooked-ext-hub | the multi-machine plumbing (auth kinds, `/n/<node>/` proxy, session sources), `desktop/src/hub.rs`, `scripts/hub/` |
+| `incident-io` | hooked-ext-incident-io | none |
+| `node` | hooked-ext-node | the `mise run hub-join` CLI (`scripts/hub/`) |
+| `pdf` | hooked-ext-pdf | none (a web lens) |
+| `pr-gate` | hooked-ext-pr-gate | the wait: `server/prApprovals.js`, `/api/pr-approval` (404 `extension_off` without the extension), `desktop/src/prwin.rs` |
+| `remote-control` | hooked-ext-remote-control | hiding its daemons' sessions (`HOOKED_RC`, `rc` flag in `hook.cjs`), its settings section |
+| `show-work` | hooked-ext-show-work | the media cards of `show_*` calls (`toolShowWork`, `desktop/src/media.rs`, `/api/user-file`) |
+| `universal-artifacts` | hooked-ext-universal-artifacts | `desktop/src/universal_artifacts.rs`, `desktop/src/view/universal_artifacts.rs`, `desktop/src/webview.rs` |
+
+The container image bakes Machines and Node in at a release (`Dockerfile`), for Kubernetes and Che
+workspaces.
+
+- **Before touching that code, or the contract it shares with the extension** (an event, a route, a
+  forward), read the extension's `AGENTS.md`: `gh api repos/hookedlabs/<repository>/contents/AGENTS.md
+  --jq .content | base64 -d`, or a clone. A contract change needs a matching pull request in the
+  extension's repository.
+- **Change an extension in a clone of its repository**, never in its installed copy
+  (`$HOOKED_EXTENSIONS_DIR`, by default `extensions/` in hooked's data dir) nor in `extension-cache/`:
+  hooked overwrites both, and nothing there reaches a pull request.
 
 - **One kind.** Every extension follows the contract: loaded at runtime from a hashed copy of its
   folder, server code through `ctx` only, its UI declared in its manifest (a page the apps draw
@@ -321,9 +358,9 @@ touching the extension.
   `test/extensionToolsHistory.test.mjs` (the core source before the move, every setting on) compare
   both, byte for byte; a change there costs every session its prompt cache. Never recapture them.
 - **Loops that launch sessions or processes only run in the service** (`ctx.service` /
-  `start({ service })`): the Cron scheduler, the Flows engine (adopting runs in `afterResume`), the
-  Digest scheduler, auto-pull, worktree cleanup, auto-tags, the remote-control reconcile at start.
-  PR watches and the 5-hour window's tick run everywhere, as they always did.
+  `start({ service })`): the Cron scheduler, auto-pull, worktree cleanup, auto-tags, and the
+  external extensions' own loops (their `AGENTS.md`). The 5-hour window's tick runs everywhere, as
+  it always did.
 - **Never mutate `process.env` in the service.** The page compiler runs `vite.build()` in a child
   process for that reason: Vite sets `NODE_ENV`, and resumed sessions inherited it.
 - `settings.modules` and `GET /api/modules` survive only as a mirror and an alias for Android.
@@ -382,8 +419,9 @@ follows T3 Code's (MIT, pingdotgg/t3code).
 - A cross-origin redirect (job logs on blob storage) is followed without the token.
 - `ghMeta.ghViewMany` batches link summaries into one aliased GraphQL query, and its cache TTL
   follows activity: 1 min for a PR updated in the last 30 min, 5 min when quiet, 30 min after a
-  day, never again once merged/closed. The GitHub extension's PR review tags tick every minute on top of it.
-- **PR watch** and **PR review tags** belong to the GitHub extension: see the README of hookedlabs/hooked-ext-github.
+  day, never again once merged/closed.
+- **PR watch** and **PR review tags** belong to the GitHub extension: see the `AGENTS.md` of
+  hookedlabs/hooked-ext-github.
 
 ## Worktrees (`server/worktrees.js`)
 
@@ -476,12 +514,6 @@ an engine without the hook has no lens (`mcp` capability).
   removing OSC-8 too, the URL shows up twice on the line. The names must stay distinct:
   `server/index.js` re-exports with `export *`, and an ambiguous name silently disappears from the
   barrel.
-
-## Grafana views
-
-The Grafana views extension (hookedlabs/hooked-ext-grafana, installed from the store): `show_query`, View on a Grafana tool call or on
-a ```promql / ```logql block, a live chart in a floating window. Its rules (hooked as its own OAuth
-client of mcp-gateway, sliding refresh, results read from the transcript) are in its README.
 
 ## Workflows (`Workflow` tool): two sources, never both at once
 
