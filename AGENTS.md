@@ -275,12 +275,12 @@ Every session belongs to exactly one group. A session on its own is an implicit 
 
 Every optional feature is an extension: one folder each (`extensions/<id>/` with an
 `extension.json`), switched as a whole in Settings → Extensions (`settings.extensions`). Pages:
-Stats, Digest, Memory, Skills, Prompts, Cron, GitHub, Flows, Learning (off by default: a
+Stats, Memory, Skills, Prompts, Cron, Learning (off by default: a
 `featureFlags.learning` left on carries over to its switch, `learningFromFlag` in
 `server/settings.js`). Session lens: Trace, and any extension's web lens (`contributes.lens.items`, `desktop/src/web_lens.rs`: the desktop app draws it with no code of the extension's own; PDF, hookedlabs/hooked-ext-pdf, is one). Review filter: Hide
-tests (desktop app, native and web). Service builds of the desktop app: Client builds (off by default). Agent tools only: Show your work, Panels, Side quests (off by default). The PR approval gate (hookedlabs/hooked-ext-pr-gate), Universal Artifacts (hookedlabs/hooked-ext-universal-artifacts), Artifacts (hookedlabs/hooked-ext-artifacts), Browser (hookedlabs/hooked-ext-browser), Desk panel (hookedlabs/hooked-ext-desk-panel) and Grafana views (hookedlabs/hooked-ext-grafana) are installed from the store: the wait behind the gate (`/api/pr-approval`, answers `extension_off` without the extension) the Universal Artifacts, Artifacts and Browser lenses and the Grafana window (native desktop code, keyed by the extension id) stay in the core. The Browser lens answers the extension's `browserCommand` events (docs/extensions.md).
-Settings and background work: the 5-hour window (`warmup`), Remote control, Auto-pull, Worktree
-cleanup, Auto-tags. Digest, GitHub and Flows are off by default. The full list, the contract and what stays in the core and why are in
+tests (desktop app, native and web). Service builds of the desktop app: Client builds (off by default). Agent tools only: Panels, Side quests (off by default). The PR approval gate (hookedlabs/hooked-ext-pr-gate), Universal Artifacts (hookedlabs/hooked-ext-universal-artifacts), Artifacts (hookedlabs/hooked-ext-artifacts), Browser (hookedlabs/hooked-ext-browser), Desk panel (hookedlabs/hooked-ext-desk-panel), Grafana views (hookedlabs/hooked-ext-grafana), Digest, GitHub, Flows, Show your work, Remote control, Machines and Node (hookedlabs/hooked-ext-digest, -github, -flows, -show-work, -remote-control, -hub, -node) are installed from the store: the wait behind the gate (`/api/pr-approval`, answers `extension_off` without the extension) the Universal Artifacts, Artifacts and Browser lenses and the Grafana window (native desktop code, keyed by the extension id) stay in the core. The Browser lens answers the extension's `browserCommand` events (docs/extensions.md). Also in the core, keyed by id or needed without the extension: the native Digest, GitHub, Flows and Machines pages and settings sections, the `/api/pr-watch` forward, the media cards of `show_*` calls (`toolShowWork`, `/api/user-file`), hiding remote-control sessions (`HOOKED_RC`), the multi-machine plumbing of the core (auth kinds, `/n/<node>/` proxy, session sources) and the `mise run hub-join` CLI (`scripts/hub/`). The container image bakes Machines and Node in at a release (`Dockerfile`), for Kubernetes and Che workspaces.
+Settings and background work: the 5-hour window (`warmup`), Auto-pull, Worktree
+cleanup, Auto-tags. The full list, the contract and what stays in the core and why are in
 `docs/extensions.md`. Each extension's README holds its own rules and traps; read it before
 touching the extension.
 
@@ -383,7 +383,7 @@ follows T3 Code's (MIT, pingdotgg/t3code).
 - `ghMeta.ghViewMany` batches link summaries into one aliased GraphQL query, and its cache TTL
   follows activity: 1 min for a PR updated in the last 30 min, 5 min when quiet, 30 min after a
   day, never again once merged/closed. The GitHub extension's PR review tags tick every minute on top of it.
-- **PR watch** and **PR review tags** belong to the GitHub extension: see `extensions/github/README.md`.
+- **PR watch** and **PR review tags** belong to the GitHub extension: see the README of hookedlabs/hooked-ext-github.
 
 ## Worktrees (`server/worktrees.js`)
 

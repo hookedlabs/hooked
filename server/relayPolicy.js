@@ -1,7 +1,7 @@
 /*
  * What crosses a machine boundary in the multi-machine feature, in one place: the hub relaying a
  * browser's request to a node (server/remoteRoute.js, the hub's transports and proxies) and a node
- * relaying the hub's request to its own server (extensions/node/server/filter.js). Every relay imports
+ * relaying the hub's request to its own server (the node extension's server/filter.js, hookedlabs/hooked-ext-node). Every relay imports
  * these, so tightening one rule tightens it everywhere. Pure, no import.
  */
 

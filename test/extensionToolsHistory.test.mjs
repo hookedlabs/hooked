@@ -55,9 +55,10 @@ const expectSameTools = (now, before) => {
 };
 const ALL_ON = () => ({ ...readSettings(), showWork: true, prGate: true, featureFlags: { ...readSettings().featureFlags, showPanels: true } });
 // The extension tools the old core did not have: those of the extensions that were already
-// extensions then (cron, flows, github), in each engine's order.
+// extensions then (cron, flows, github), in each engine's order. flows and github left the bundle
+// since: their copy in test/fixtures/moved-extensions.
 const legacyFiles = (order) => ['cron', 'flows', 'github']
-  .map((id) => ({ id, file: path.join(ROOT, 'extensions', id, 'tools.cjs') }))
+  .map((id) => ({ id, file: path.join(ROOT, ...(id === 'cron' ? ['extensions'] : ['test', 'fixtures', 'moved-extensions']), id, 'tools.cjs') }))
   .sort((a, b) => (order === 'page' ? ({ github: 50, cron: 80, flows: 90 }[a.id] - { github: 50, cron: 80, flows: 90 }[b.id]) : a.id.localeCompare(b.id)))
   .map((x) => x.file).join(',');
 

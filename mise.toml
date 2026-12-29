@@ -356,8 +356,8 @@ Linux)
 esac
 '''
 
-# Multi-machine enrollment (node side): modules/node/lib/enroll.js, documented in
-# modules/node/README.md. They honour HOOKED_DATA_DIR, HOOKED_PORT and HOOKED_TOKEN.
+# Multi-machine enrollment (node side): scripts/hub/enroll.js, for the node extension
+# (hookedlabs/hooked-ext-node, its README). They honour HOOKED_DATA_DIR, HOOKED_PORT and HOOKED_TOKEN.
 [tasks.hub-join]
 description = "Enroll this machine with a hooked hub (writes hub.json + hub-token, turns multiMachine on)"
 quiet = true

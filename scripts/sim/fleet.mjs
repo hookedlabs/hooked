@@ -25,7 +25,7 @@ import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { writeMachineData } from './data.mjs';
-import { runJoin } from '../../extensions/node/lib/enroll.js';
+import { runJoin } from '../hub/enroll.js';
 
 const REPO = path.resolve(import.meta.dirname, '..', '..');
 const argv = process.argv.slice(2);
@@ -37,6 +37,9 @@ const STATE = path.join(ROOT, 'state.json');
 const LAN_HOST = opt('host', '127.0.0.1');
 // Its own build output: a hooked already running from build/ on this checkout keeps its files.
 const BUILD = process.env.HOOKED_SIM_BUILD || 'build-sim';
+// The hub and node extensions live in their own repositories (hookedlabs/hooked-ext-hub,
+// hookedlabs/hooked-ext-node): installed once under the sim root, for every instance and workspace.
+const EXTENSIONS = path.join(ROOT, 'extensions');
 
 // Feature flags and extensions switched on before the first start.
 const MACHINES = {
@@ -65,6 +68,7 @@ function envOf(m) {
     PORT: port, HOOKED_PORT: port, HOST: m === 'hub' ? LAN_HOST : '127.0.0.1', BODY_SIZE_LIMIT: '21M',
     HOOKED_MODE: 'prod',
     HOOKED_DATA_DIR: d.data,
+    HOOKED_EXTENSIONS_DIR: EXTENSIONS,
     HOOKED_PROJECTS_DIR: d.projects,
     CLAUDE_CONFIG_DIR: d.claude,
     HOOKED_CLAUDE_JSON: path.join(d.base, 'claude.json'),
@@ -128,11 +132,35 @@ function ensureBuild() {
   }
 }
 
+// Each from a checkout next to this one (HOOKED_EXT_HUB / HOOKED_EXT_NODE name another), else cloned
+// from GitHub: copied without .git, as an install from git does.
+function installExtensions() {
+  const skip = new Set(['.git', '.hooked', '.node', 'node_modules']);
+  for (const id of ['hub', 'node']) {
+    const local = path.resolve(process.env[`HOOKED_EXT_${id.toUpperCase()}`] || path.join(REPO, '..', `hooked-ext-${id}`));
+    const dest = path.join(EXTENSIONS, id);
+    if (fs.existsSync(path.join(local, 'extension.json'))) {
+      fs.cpSync(local, dest, { recursive: true, filter: (src) => !skip.has(path.basename(src)) });
+      say(`${id} extension from ${local}`);
+      continue;
+    }
+    const repo = `https://github.com/hookedlabs/hooked-ext-${id}`;
+    try {
+      execFileSync('git', ['clone', '--quiet', '--depth', '1', repo, dest], { stdio: 'pipe' });
+    } catch (e) {
+      throw new Error(`no ${id} extension: no checkout at ${local} and ${repo} could not be cloned (${String(e.stderr || e.message).trim()})`);
+    }
+    fs.rmSync(path.join(dest, '.git'), { recursive: true, force: true });
+    say(`${id} extension cloned from ${repo}`);
+  }
+}
+
 async function up() {
   if (readState()?.pids) { say(`a fleet is already up (${STATE}): mise run sim-down first`); process.exit(1); }
   ensureBuild();
   fs.rmSync(ROOT, { recursive: true, force: true });
   fs.mkdirSync(ROOT, { recursive: true });
+  installExtensions();
   const state = { root: ROOT, pids: {}, logs: {}, machines: {}, kube: { url: `http://127.0.0.1:${KUBE_PORT}`, token: KUBE_TOKEN } };
 
   // Data and settings before the first start: flags on, nothing else.
@@ -149,7 +177,7 @@ async function up() {
   // The Che controller's configuration: workspaces reach the hub over loopback.
   fs.writeFileSync(path.join(dirsOf('hub').data, 'che.json'), JSON.stringify({ namespace: 'sim', hubUrl: `http://localhost:${MACHINES.hub.port}`, image: 'sim/hooked:local', startMinutes: 5, idleMinutes: 5, deleteAfterHours: 1, maxWorkspaces: 3 }, null, 2));
 
-  const k = spawnLogged('kube', [path.join(REPO, 'scripts', 'sim', 'fake-kube.mjs'), '--port', String(KUBE_PORT), '--root', path.join(ROOT, 'workspaces'), '--token', KUBE_TOKEN, '--app', REPO], { ...process.env, HOOKED_CHE_TICK_MS: '3000', HOOKED_BUILD_DIR: BUILD });
+  const k = spawnLogged('kube', [path.join(REPO, 'scripts', 'sim', 'fake-kube.mjs'), '--port', String(KUBE_PORT), '--root', path.join(ROOT, 'workspaces'), '--token', KUBE_TOKEN, '--app', REPO], { ...process.env, HOOKED_CHE_TICK_MS: '3000', HOOKED_BUILD_DIR: BUILD, HOOKED_EXTENSIONS_DIR: EXTENSIONS });
   state.pids.kube = k.pid; state.logs.kube = k.log;
   for (const m of Object.keys(MACHINES)) {
     const p = spawnLogged(m, [BUILD], envOf(m));

@@ -130,37 +130,41 @@ only. Every shortcut can be rebound in the settings.
 | Page | What it shows |
 |---|---|
 | **Stats** | Estimated cost, sessions, prompts and tokens over today / 7 days / 30 days / all time, broken down by day, model, project and tool. Live 5 h / 7 d rate-limit gauges in the top bar. |
-| **Digest** | An AI recap of the previous day: highlights, then one status line per session. |
+| **Digest** | An AI recap of the previous day: highlights, then one status line per session (an extension, from the store). |
 | **Memory** | What Claude remembers about you and your projects (its auto-memory notes), searchable and filtered by type. |
-| **GitHub** | The pull requests and issues your sessions opened or mentioned, with their review state. Sessions get tagged automatically when their PR is reviewed, and can be woken by news on their PR (opt-in). |
+| **GitHub** | The pull requests and issues your sessions opened or mentioned, with their review state. Sessions get tagged automatically when their PR is reviewed, and can be woken by news on their PR (opt-in). An extension, from the store. |
 
 ### Extensions
 
-GitHub, Cron and Flows are extensions: each can be switched off as a whole in
-Settings → Extensions (page, background work, settings and the tools sessions get). More can be
-installed from the store of the Extensions page, or from any git repository (Install from git), with no restart. See
-[docs/extensions.md](docs/extensions.md).
+Cron, Stats, Memory and the other bundled features are extensions: each can be switched off as a
+whole in Settings → Extensions (page, background work, settings and the tools sessions get). More
+are installed from the store of the Extensions page, or from any git repository (Install from git),
+with no restart. See [docs/extensions.md](docs/extensions.md).
 
 | Extension | What it brings |
 |---|---|
-| **GitHub** | The page above, PR watches that wake a session, PR review tags. |
-| **Cron** | Scheduled sessions: a prompt launched on a five-field cron schedule. |
-| **Flows** | Pipelines of driven sessions (pilot, build, review, test, decide), walked like a CI pipeline. |
+| **Cron** | Scheduled sessions: a prompt launched on a five-field cron schedule (bundled). |
+| **GitHub** | The page above, PR watches that wake a session, PR review tags (store). |
+| **Flows** | Pipelines of driven sessions (pilot, build, review, test, decide), walked like a CI pipeline (store). |
+| **Show your work** | `show_image` / `show_video` / `show_audio`: screenshots, recordings and audio in the conversation (store). |
+| **Remote control** | A `claude remote-control` server per project, so each shows up as an environment in the Claude app (store). |
+| **Machines** and **Node** | A hub for other hooked instances, and the side that lets a hub reach this machine (store; baked into the container image). |
 
 ### MCP server
 
 hooked ships an MCP server (`mcp/server.cjs`), so a Claude session can drive the others:
 `list_sessions`, `get_session`, `search_sessions`, `start_session`, `reply_to_session`,
-`interrupt_session`, `stop_session`, `set_mode`, `set_model`, `get_stats`, `get_digest`,
-`reply_review_comment`, plus `show_image` / `show_video` / `show_audio` to display media in the conversation.
+`interrupt_session`, `stop_session`, `set_mode`, `set_model`, `get_stats`, `reply_review_comment`.
 A session started this way lands in its parent's group. The extensions add their own tools while they are on:
-`watch_pull_request` / `unwatch_pull_request` (GitHub) let a session follow its PR, and hooked messages it when
-checks fail or pass, a conflict appears or someone comments; Cron and Flows add tools to manage tasks and flows.
+`get_digest` (Digest), `show_image` / `show_video` / `show_audio` (Show your work) to display media in the
+conversation, `watch_pull_request` / `unwatch_pull_request` (GitHub) let a session follow its PR, and hooked
+messages it when checks fail or pass, a conflict appears or someone comments; Cron and Flows add tools to manage
+tasks and flows.
 
 ### And also
 
 Split view for several sessions side by side, focus mode, several themes (including a Datadog-like
-one), and `claude --remote-control` daemons managed per project.
+one).
 
 ---
 

@@ -1,5 +1,6 @@
-//! The web's `extensions/flows/lib/flows.js`, the parts the native Flows page needs: the pipeline's columns
-//! (a stage's depth in the graph) and how a stage or a run reads at a glance.
+//! The Flows extension's `lib/flows.js` (hookedlabs/hooked-ext-flows), the parts the native Flows
+//! page needs: the pipeline's columns (a stage's depth in the graph) and how a stage or a run reads
+//! at a glance.
 
 use serde_json::Value;
 use std::collections::HashMap;

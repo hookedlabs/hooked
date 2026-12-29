@@ -11,26 +11,19 @@ one needs no rebuild and no restart, so no driven session is cut.
 | Extension | Folder | Kind | What it brings |
 |---|---|---|---|
 | Stats | `extensions/stats` | full contract | The Stats page (cost, sessions, tokens by day, model, project; account limits) |
-| Digest | `extensions/digest` | full contract | The daily AI recap: page, daily scheduler, settings section (off by default) |
 | Memory | `extensions/memory` | full contract | The Memory page (Claude Code's per-project memories) |
 | Skills | `extensions/skills` | full contract | The Skills page (every skill the agents can load) |
 | Prompts | `extensions/prompts` | full contract | The Prompts page (the library the New session page offers) |
 | Cron | `extensions/cron` | full contract | Scheduled sessions: a prompt launched on a five-field cron schedule |
 | Trace | `extensions/trace` | full contract | The Trace lens of a session (tool calls as a timed waterfall) |
-| Show your work | `extensions/show-work` | full contract | `show_image`, `show_video`, `show_audio` (while `showWork` is on) |
 | Panels | `extensions/panels` | full contract | `show_panel`: JavaScript panels in the desktop app (while the `showPanels` flag is on) |
 | Auto-tags | `extensions/auto-tags` | full contract | Tags new sessions from their content; Suggest in Edit tags |
 | 5-hour window | `extensions/warmup` | full contract | Opens Claude's 5 h window before you start, keeps one open: tick, settings section |
-| Remote control | `extensions/remote-control` | full contract | `claude remote-control` daemons per project: reconcile, settings section |
 | Auto-pull | `extensions/auto-pull` | full contract | Fast-forwards the main checkouts every 10 min: loop, settings section |
 | Worktree cleanup | `extensions/worktree-cleanup` | full contract | Removes hooked's worktrees once archived or idle: loop, settings section |
-| GitHub | `extensions/github` | full contract | The GitHub page (notifications, your PRs, reviews), PR watches that wake a session, PR review tags (off by default) |
-| Flows | `extensions/flows` | full contract | Pipelines of driven sessions, walked like a CI pipeline (off by default) |
 | Side quests | `extensions/side-quests` | full contract | `suggest_session`: an off-task finding offered as a session to start, above the composer (off by default) |
 | Learning | `extensions/learning` | full contract | Driven sessions review themselves into a skill library of hooked's own (off by default) |
 | Hide tests | `extensions/hide-tests` | full contract | A Hide tests button in the Review lens's toolbar |
-| Machines | `extensions/hub` | full contract | A hub for other hooked instances: their sessions in the list, the Machines page, enrolment; Eclipse Che workspaces as machines (off by default) |
-| Node | `extensions/node` | full contract | Lets a hub reach this machine: `/api/node/info`, the tunnel to the hub (`hub.json`), no page (off by default) |
 | Client builds | `extensions/client-builds` | full contract | Builds the desktop app from the service's checkout on demand and serves it: `/api/client-builds`, the desktop app's Builds → This service (off by default) |
 
 Everything else is the core: see "What stays in the core" below. Each extension's README holds its
@@ -46,6 +39,19 @@ desktop app, shown while the extension with that id is on), Artifacts
 Desk panel (hookedlabs/hooked-ext-desk-panel) pushes the agents' state to hooked panel tablets.
 PDF (hookedlabs/hooked-ext-pdf) is a web lens (below): the desktop app draws it from the
 extension's routes, with no code of its own.
+Digest (hookedlabs/hooked-ext-digest), GitHub (hookedlabs/hooked-ext-github) and Flows
+(hookedlabs/hooked-ext-flows) keep their native pages and settings sections in the desktop and
+Android apps, shown while the extension with that id is on; `/api/pr-watch` still forwards to
+GitHub's route (below). Show your work (hookedlabs/hooked-ext-show-work) brings the `show_*` tools,
+at their historical place; the media cards of their calls stay core (`toolShowWork`, the
+`/api/user-file` allowlist), so a conversation keeps them whatever is installed. Remote control
+(hookedlabs/hooked-ext-remote-control) runs the `claude remote-control` daemons; the core still hides
+their sessions (`HOOKED_RC`). Machines (hookedlabs/hooked-ext-hub) and Node
+(hookedlabs/hooked-ext-node) fill the multi-machine plumbing that stays in the core (below); the
+node side's enrolment, `mise run hub-join`, is hooked's own (`scripts/hub/`), so a machine joins
+before the extension is installed. The container image bakes both in at a release (`Dockerfile`),
+for a hub in Kubernetes and the Eclipse Che workspaces it creates. Show your work and Remote control
+were on by default when bundled: installed, they still are.
 Browser (hookedlabs/hooked-ext-browser) gives agents the `browser_*` tools. Its session lens is a
 native web view of the macOS desktop app (`desktop/src/browser.rs`, `desktop/src/webview.rs`): the
 extension sends each step as a `browserCommand` event on `/api/stream` (`{ id, session, op, url?,
@@ -106,9 +112,10 @@ Folders starting with `.` or ending in `.next` / `.prev` are ignored (the stagin
 - **`page.key`** must not be a core page (`src/lib/nav.js`, plus `settings`, `session`, `new`,
   `api`…) nor the page of an extension already loaded. Tool names follow the same rule: a
   tool named like a core tool or another extension's gets the extension rejected. `order` places the tab among the core pages (Sessions 10) and the other extensions (Stats 20, Digest 30,
-  Memory 40, GitHub 50, Skills 70, Cron 80, Flows 90, Prompts 100), `tint` colours
+  Memory 40, GitHub 50, Skills 70, Cron 80, Flows 90, Prompts 100, Machines 110), `tint` colours
   it when active. `defaultNav: true` puts the tab in the navigation of a fresh install (`navTabs`
-  unset; Stats, Digest, Memory and GitHub), so the core's defaults name no extension page.
+  unset; Stats and Memory, plus Digest and GitHub once installed), so the core's defaults name no
+  extension page.
 - **`stop()` undoes `start()`.** The registry drops routes and listeners itself; timers, watchers and
   child processes are the extension's job. A hot update runs the new version right after.
 - **Core events** (`on`): `session:start`, `turn:end`, `session:end`, `session:archived`,

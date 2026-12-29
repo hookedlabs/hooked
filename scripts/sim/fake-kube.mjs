@@ -25,7 +25,8 @@ const PORT = Number(arg('port', '4310'));
 const ROOT = path.resolve(arg('root', path.join(process.cwd(), 'sim-workspaces')));
 const TOKEN = arg('token', 'sim');
 const APP = path.resolve(arg('app', process.cwd()));
-const PASS_ENV = ['PATH', 'LANG', 'TERM', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'HOOKED_CHE_TICK_MS', 'HOOKED_BUILD_DIR'];
+// HOOKED_EXTENSIONS_DIR: the node extension, which the image bakes in (scripts/sim/fleet.mjs installs it).
+const PASS_ENV = ['PATH', 'LANG', 'TERM', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'HOOKED_CHE_TICK_MS', 'HOOKED_BUILD_DIR', 'HOOKED_EXTENSIONS_DIR'];
 
 fs.mkdirSync(ROOT, { recursive: true });
 const dws = new Map(); // name → { obj, proc, port, dir }

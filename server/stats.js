@@ -139,7 +139,7 @@ function buildSessions() {
   const questions = liveQuestionBySession(); // une passe (vs liveQuestionForSession par session)
   const plans = livePlanBySession();         // idem pour les plans ExitPlanMode
   // Démons remote-control : masqués de la liste — c'est de l'infra, pas des sessions qu'on pilote.
-  // Reconnus par le drapeau `rc` que hook.cjs recopie depuis HOOKED_RC (cf. extensions/remote-control).
+  // Reconnus par le drapeau `rc` que hook.cjs recopie depuis HOOKED_RC (cf. l'extension Remote control, hookedlabs/hooked-ext-remote-control).
   const hiddenRc = rcSessionIdsFromEvents();
   const visible = sessions.filter((s) => {
     if (hiddenRc.has(s.id)) return false;

@@ -11,6 +11,7 @@ checklists for what only a human can judge.
 | Automated scenarios | `mise run sim-check` (`sim-check v1`, `v2`, `v3` to narrow) |
 | Code | `scripts/sim/` (`fleet.mjs`, `fake-kube.mjs`, `check.mjs`, `data.mjs`) |
 | Data, logs, state | `$HOOKED_SIM_DIR` (default `/tmp/hooked-sim`): `state.json`, `logs/`, `shots/`, one folder per machine |
+| Hub and node extensions | From `../hooked-ext-hub` and `../hooked-ext-node` when they are there (`HOOKED_EXT_HUB` / `HOOKED_EXT_NODE` name other checkouts), else cloned from hookedlabs; installed once into `$HOOKED_SIM_DIR/extensions` |
 
 ## The fleet
 
@@ -100,11 +101,12 @@ create more in Settings → Access → Pair a device.
 
 The fake API checks the controller's logic and the workspace's join, not the DevWorkspace Operator
 itself (image pulls, routing, automount Secrets, `pod-overrides`). On a cluster with Eclipse Che or
-OpenShift Dev Spaces, install the chart with `che.enabled=true` and follow `extensions/hub/CHE.md`
-(namespace, Claude's automount Secret, flags). Things to watch there, which the simulation cannot
-show: the image's entrypoint really runs (a devfile `parent` must not override the `hooked`
-component's command), the workspace reaches the hub's Service over `http://<svc>.<ns>.svc`, and the
-idle stop keeps the volume.
+OpenShift Dev Spaces, install the chart with `che.enabled=true` and follow the hub extension's
+[`CHE.md`](https://github.com/hookedlabs/hooked-ext-hub/blob/main/CHE.md) (namespace, Claude's
+automount Secret, flags). Things to watch there, which the simulation cannot show: the image's
+entrypoint really runs (a devfile `parent` must not override the `hooked` component's command), the
+workspace reaches the hub's Service over `http://<svc>.<ns>.svc`, and the idle stop keeps the
+volume.
 
 ## Troubleshooting
 

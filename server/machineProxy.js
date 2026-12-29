@@ -5,7 +5,7 @@
  *
  * Reads are forwarded; writes are refused until the multiMachineDrive flag is on (V1 is read-only),
  * then forwarded too (launching on a machine: POST /n/<node>/api/launch), and the machine decides
- * (its own multiMachineDrive flag, its hub.json `allow`: extensions/node/server/filter.js). What opens
+ * (its own multiMachineDrive flag, its hub.json `allow`: the node extension's server/filter.js, hookedlabs/hooked-ext-node). What opens
  * a window or a dialog on that machine (an editor, Ghostty, the folder picker) is never forwarded.
  * A machine is one the hub extension registered as a session source (server/sessionSources.js): with
  * the extension off there is none, and every machine is unknown (404). The auth guard treats the path
