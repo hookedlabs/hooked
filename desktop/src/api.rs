@@ -36,13 +36,13 @@ pub fn base() -> String {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn default_base() -> String {
+pub fn default_base() -> String {
     DEFAULT_BASE.into()
 }
 
 /// The page's origin, which serves the API too.
 #[cfg(target_arch = "wasm32")]
-fn default_base() -> String {
+pub fn default_base() -> String {
     crate::web::origin()
 }
 

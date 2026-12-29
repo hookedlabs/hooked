@@ -326,6 +326,60 @@ fn machines_indicator(s: &Hooked, k: &Kit) -> Option<El> {
     )
 }
 
+/// The server in force and a menu of the others, once a second one is known.
+fn server_menu(s: &Hooked, k: &Kit, layer: &mut Vec<El>) -> Option<El> {
+    let list = s.server_choices();
+    if list.is_empty() {
+        return None;
+    }
+    let base = crate::api::base();
+    let open = s.popup == Some(Popup::Server);
+    let trigger = row()
+        .key("tb-server")
+        .role("button")
+        .label("Switch server")
+        .help(format!("Connected to {base}: click to switch server"))
+        .h(28.0)
+        .px(10.0)
+        .gap(6.0)
+        .center_y()
+        .radius(k.radius.md)
+        .cursor(Cursor::Pointer)
+        .fill(if open {
+            k.c.layer_02
+        } else {
+            Color::TRANSPARENT
+        })
+        .child(
+            text(crate::servers::label(&base).to_string())
+                .font(k.ty.ui_medium)
+                .color(k.c.text_muted)
+                .truncate()
+                .max_w(140.0),
+        )
+        .child(glyph(&icons::CHEVRON_DOWN, 12.0, k.c.icon_muted));
+    let trigger = k.interactive(trigger).on_press(|s: &mut Hooked| {
+        s.popup = if s.popup == Some(Popup::Server) {
+            None
+        } else {
+            Some(Popup::Server)
+        }
+    });
+    let mut menu = Menu::new("tb-server-menu")
+        .trigger(trigger)
+        .open(open)
+        .min_width(200.0)
+        .on_close(|s: &mut Hooked| s.popup = None);
+    for x in list {
+        menu = menu.item(
+            MenuItem::new(crate::servers::label(&x.url).to_string())
+                .checked(s.is_current_server(&x.url))
+                .on_select(move |s: &mut Hooked| s.pick_server(&x.url)),
+        );
+    }
+    Some(menu.build(k, layer))
+}
+
 fn topbar(s: &Hooked, k: &Kit, inset: f32, layer: &mut Vec<El>) -> El {
     let space = |key: &'static str,
                  label: &'static str,
@@ -668,6 +722,9 @@ fn topbar(s: &Hooked, k: &Kit, inset: f32, layer: &mut Vec<El>) -> El {
         }
         menu.build(k, layer)
     });
+    let servers = server_menu(s, k, layer);
+    // The gauges give way first when the bar is short of room.
+    let gauges_from = if servers.is_some() { 1310.0 } else { 1150.0 };
     hooked_ui::widgets::topbar(k, inset)
         .child(
             row()
@@ -708,9 +765,10 @@ fn topbar(s: &Hooked, k: &Kit, inset: f32, layer: &mut Vec<El>) -> El {
                 .as_ref()
                 .map_or_else(el, |f| flash(k, &f.text, f.error)),
         )
-        .child(if s.window_w >= 1150.0 { gauges } else { el() })
+        .child(if s.window_w >= gauges_from { gauges } else { el() })
         .child(actions)
         .child(new)
+        .children(servers)
         .child(live)
 }
 
