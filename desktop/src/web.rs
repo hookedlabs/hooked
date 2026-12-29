@@ -125,19 +125,46 @@ fn blocking_xhr(method: &str, url: &str, body: Option<&str>) -> Result<XmlHttpRe
 /// Follows a server-sent event stream: `on_data` gets each `data:` payload, whatever its event
 /// name (`EventSource` would only hand over the unnamed ones), until it returns false. `on_end`
 /// runs once the stream is over: `Err` when it failed or the server closed it.
+///
+/// A stream opened in a `slot` closes the one the slot held before. Without that, a stream the
+/// app stopped caring about stayed open until its next event, which an idle session never sends,
+/// and over HTTP/1.1 the browser's six connections per host ran out: every request then hung.
 pub fn follow(
+    slot: Option<&'static str>,
     url: String,
     on_data: impl FnMut(&str) -> bool + 'static,
     on_end: impl FnOnce(Result<(), String>) + 'static,
 ) {
+    let abort = web_sys::AbortController::new().ok();
+    if let (Some(slot), Some(a)) = (slot, &abort) {
+        stop(slot);
+        STREAMS.with(|m| m.borrow_mut().insert(slot, a.clone()));
+    }
     wasm_bindgen_futures::spawn_local(async move {
-        let r = read_stream(&url, on_data).await;
+        let r = read_stream(&url, abort.map(|a| a.signal()), on_data).await;
         on_end(r);
     });
 }
 
-async fn read_stream(url: &str, mut on_data: impl FnMut(&str) -> bool) -> Result<(), String> {
+thread_local! {
+    static STREAMS: std::cell::RefCell<std::collections::HashMap<&'static str, web_sys::AbortController>> =
+        Default::default();
+}
+
+/// Closes the stream `slot` holds, if any.
+pub fn stop(slot: &'static str) {
+    if let Some(a) = STREAMS.with(|m| m.borrow_mut().remove(slot)) {
+        a.abort();
+    }
+}
+
+async fn read_stream(
+    url: &str,
+    signal: Option<web_sys::AbortSignal>,
+    mut on_data: impl FnMut(&str) -> bool,
+) -> Result<(), String> {
     let init = RequestInit::new();
+    init.set_signal(signal.as_ref());
     let headers = js_sys::Object::new();
     let _ = Reflect::set(&headers, &"Accept".into(), &"text/event-stream".into());
     init.set_headers(&headers);
