@@ -3,8 +3,8 @@
 windows, the web page), icons/icon.ico (Windows), icons/icon.icns (macOS) and icons/tray.png (the
 macOS menu bar glyph, see `mono`). Only the SVG is
 committed: the others are git-ignored, and every build that embeds one runs this first
-(scripts/install-app, the `launcher` and `desktop-windows` tasks, build-desktop.yml, the web
-build). `mise run icons` runs it by hand.
+(scripts/install-app, the `desktop-windows` task, build-desktop.yml, the web build). `mise run
+icons` runs it by hand.
 
 Needs `resvg` and Python 3, nothing else: the .ico and the .icns are written here, since
 `iconutil` only exists on a Mac. resvg is a mise tool (desktop/mise.toml): without it on the PATH,

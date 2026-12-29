@@ -704,7 +704,7 @@ function scheduleUpdateChecks() {
 }
 
 // Fetches an extension from git, places it in the installed root and loads it, with no restart.
-// Same steps as the launcher (desktop/launcher/src/runner.rs): clone the ref, check the manifest,
+// Same steps as the launcher (src/runner.rs of hookedlabs/hooked-launcher): clone the ref, check the manifest,
 // stage `<id>.next` with its `.origin.json`, swap it with the live folder, reload. A version that
 // does not load is taken out again and the previous one, if any, is put back.
 // `id`: the id an update targets. → { id, commit, state, updated }

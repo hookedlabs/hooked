@@ -9,7 +9,7 @@ export default defineConfig({
   plugins: [
     // A long-running Node server: the SSE stream, the fs watchers and the sessions driven through the
     // Agent SDK all live in this process.
-    // HOOKED_BUILD_OUT lets hooked-launcher (desktop/launcher) build next to the running service's
+    // HOOKED_BUILD_OUT lets hooked-launcher (hookedlabs/hooked-launcher) build next to the running service's
     // `build/` and swap the folders only once the build succeeded.
     sveltekit({ adapter: adapter({ out: process.env.HOOKED_BUILD_OUT || 'build' }) }),
     // The dev server loads src/hooks.server.js on the first request only, and the service's boot

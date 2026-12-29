@@ -4,7 +4,8 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
-# The look the desktop app (`desktop/`) and the launcher (`desktop/launcher/`) share.
+# The look the desktop app (`desktop/`) and the launcher (hookedlabs/hooked-launcher) share. The
+# launcher takes this crate through git, pinned at a commit in its Cargo.lock.
 # A member of the `desktop/` workspace: Rune comes from its `[workspace.dependencies]`, pinned once in
 # desktop/Cargo.lock, and the root's `[patch.crates-io]` applies.
 [dependencies]

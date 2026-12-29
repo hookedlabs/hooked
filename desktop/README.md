@@ -36,9 +36,9 @@ it from disk, so a rebuild shows on the next page load, with no restart. The scr
 wasm target and the `wasm-bindgen` CLI of `Cargo.lock`'s version when they are missing. The
 terminal, the tray, extra windows and remote instances are native only (panels run on the web too).
 
-The launcher (`launcher/`) runs the same recipe (`scripts/install-app`) after it switches the
-service to a branch: it rebuilds and reinstalls the app from that branch, and reopens it only if it
-was running.
+The launcher ([hookedlabs/hooked-launcher](https://github.com/hookedlabs/hooked-launcher))
+runs the same recipe (`scripts/install-app`) after it switches the service to a branch: it
+rebuilds and reinstalls the app from that branch, and reopens it only if it was running.
 
 When a session asks to open a pull request (the `request_pr_approval` tool, with the `prGate`
 setting on), the app opens the pull request approval window (`src/prwin.rs`). The window stays on
@@ -70,7 +70,7 @@ and dark, with rounded or square corners, picked in Settings or the palette.
 
 The theme, the icons, the knobs and the pieces of the window both native apps draw (top bar,
 connection dot, list rows, step marks) live in the `hooked-ui` crate (`ui/`), which the launcher
-(`launcher/`) shares: it reads the look picked here, so the two always match.
+shares (through git, at the commit its Cargo.lock pins): it reads the look picked here.
 
 - **Top bar**: Deck, Sessions, Stats, Digest, Memory, Cron, GitHub and Incidents (when the
   incident.io desktop app is installed), the palette (⌘K / ⌘P;
