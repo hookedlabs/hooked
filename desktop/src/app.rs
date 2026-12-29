@@ -1529,6 +1529,8 @@ impl Hooked {
     /// Streams a background job's output file, keeping the last 64 KB.
     pub fn toggle_job_log(&mut self, task: String) {
         let generation = self.job_gen.fetch_add(1, Ordering::SeqCst) + 1;
+        #[cfg(target_arch = "wasm32")]
+        crate::web::stop("job-log");
         if self.job_log.as_ref().is_some_and(|(t, _)| *t == task) {
             self.job_log = None;
             return;
@@ -1572,7 +1574,7 @@ impl Hooked {
         });
         #[cfg(target_arch = "wasm32")]
         if let Ok(url) = api::stream_url(&path) {
-            crate::web::follow(url, on_chunk, |_| {});
+            crate::web::follow(Some("job-log"), url, on_chunk, |_| {});
         }
     }
 
@@ -1795,6 +1797,8 @@ impl Hooked {
         self.lens_data.diff.set_mode(mode);
         self.ac = None;
         self.job_gen.fetch_add(1, Ordering::SeqCst);
+        #[cfg(target_arch = "wasm32")]
+        crate::web::stop("job-log");
         self.job_log = None;
         self.code_runs.retain(|_, run| run.busy);
         self.composer = TextEdit::new(self.drafts.get(id).cloned().unwrap_or_default());
@@ -3751,6 +3755,7 @@ fn follow_session_web(id: String, h: AppHandle<Hooked>, gen_ref: Arc<AtomicU64>,
     };
     let (h2, gen2) = (h.clone(), gen_ref.clone());
     crate::web::follow(
+        Some("session"),
         url,
         move |payload| on_session_event(&h2, &gen2, generation, payload),
         move |_| {
@@ -3899,6 +3904,7 @@ fn follow_events(h: AppHandle<Hooked>, tick: std::sync::mpsc::Sender<()>) {
     };
     let (h2, tick2) = (h.clone(), tick.clone());
     crate::web::follow(
+        Some("events"),
         url,
         move |payload| on_stream_event(&h2, &tick2, epoch, payload),
         move |r| {
