@@ -33,6 +33,7 @@ import { onSessionArchived } from './sessionMeta.js';
 import { EXTENSION_API, buildContext } from './ext/context.js';
 import { subscribeExtension, unsubscribeExtension, emitExtensionEvent } from './extensionEvents.js';
 import { registerAgentExtension, unregisterAgentExtension } from './agentExtensions.js';
+import { unregisterLoginMethod } from './loginMethods.js';
 import { EXTENSION_ID, extensionOn } from '../src/lib/extensions.js';
 import { NAV_KEYS } from '../src/lib/nav.js';
 
@@ -363,6 +364,7 @@ async function loadExtension(scan) {
       entry.badge = badge;
       if (REG.loaded.get(scan.id) === entry) notify();
     },
+    running: () => entry.running,
   });
   const apiFactory = await importFrom('api.js');
   if (apiFactory) entry.routes = apiFactory(entry.ctx) || {};
@@ -418,6 +420,8 @@ function deactivate(entry) {
   entry.running = false;
   unsubscribeExtension(entry.id);
   unregisterAgentExtension(AGENT_PREFIX + entry.id);
+  // An extension switched off must not open the door: its sign-in method goes, whatever stop() does.
+  unregisterLoginMethod(entry.id);
   guard(entry, 'stop', () => entry.lifecycle.stop?.());
   entry.badge = null;
 }

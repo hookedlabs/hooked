@@ -3,8 +3,9 @@
  *
  *   'off'    no authentication (the historical behaviour, and the default);
  *   'tokens' every /api/* request carries `Authorization: Bearer <token>`;
- *   'login'  the browser signs in with a password and gets a session cookie; bearer tokens are
- *            accepted as well (apps, the MCP server, scripts).
+ *   'login'  the browser signs in with a password, or a sign-in method an extension brings
+ *            (server/loginMethods.js), and gets a session cookie; bearer tokens are accepted as
+ *            well (apps, the MCP server, scripts).
  *
  * Secrets live in `auth.json` (HOOKED_DIR, mode 0600): the password as a scrypt hash, device
  * tokens and browser sessions as sha256 hashes. A database leak gives no usable credential.
@@ -367,10 +368,11 @@ function originMatches({ origin, referer, host, forwardedHost }) {
   return targets.includes(from);
 }
 
-// Paths that never need a principal: the login endpoint, the pairing-code exchange
-// (server/pairing.js) and the hub's node enrolment (the hub extension's api.js, hookedlabs/hooked-ext-hub), where the one-time code is
-// the credential, and static files.
-const EXEMPT_PATHS = new Set(['/api/auth/login', '/api/auth/pair', '/api/hub/enroll', '/favicon.ico', '/manifest.webmanifest', '/service-worker.js', '/robots.txt']);
+// Paths that never need a principal: the login endpoint, the sign-in methods the login screen offers
+// (ids and labels only), the pairing-code exchange (server/pairing.js) and the hub's node enrolment
+// (the hub extension's api.js, hookedlabs/hooked-ext-hub), where the one-time code is the
+// credential, and static files.
+const EXEMPT_PATHS = new Set(['/api/auth/login', '/api/auth/methods', '/api/auth/pair', '/api/hub/enroll', '/favicon.ico', '/manifest.webmanifest', '/service-worker.js', '/robots.txt']);
 const EXEMPT_PREFIXES = ['/_app/', '/fonts/', '/icon'];
 const isExemptPath = (p) => EXEMPT_PATHS.has(p) || EXEMPT_PREFIXES.some((x) => p.startsWith(x));
 // `/api%2F…` cannot reach a route, but it is guarded as API anyway: fail closed.
@@ -383,6 +385,9 @@ function routedPath(pathname) {
   try { return String(pathname).split('%25').map(decodeURI).join('%25'); } catch (_) { return null; }
 }
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+// An external sign-in's way out and back (server/loginMethods.js).
+const isExternalLoginPath = (p) => /^\/api\/auth\/external\/[^/]+\/(?:start|callback)$/.test(String(p));
 
 // A hub's per-machine API (`/n/<node>/api/…`, server/machineProxy.js) is guarded as the API it
 // proxies: its own rules (a read-only token, a node's credentials) apply to what lies behind it.
@@ -404,6 +409,10 @@ function guardDecision({ mode, method = 'GET', pathname = '/', principal = null,
   }
   if (mode !== 'tokens' && mode !== 'login') return { allow: true };
   if (isExemptPath(pathname)) return { allow: true };
+  // An external sign-in's routes open without a principal in 'login' mode (a browser cannot sign in
+  // in 'tokens' mode), whatever the method: for one that is not registered (its extension switched
+  // off while the browser was at the provider) they only send the browser back to the sign-in screen.
+  if (mode === 'login' && isExternalLoginPath(pathname)) return { allow: true };
   // Pages are the web app (server/webApp.js), public code: the data is what's guarded. The app shows
   // its own sign-in when the API answers 401 with X-Hooked-Auth.
   if (!isApiPath(pathname)) return { allow: true };

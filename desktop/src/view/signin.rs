@@ -1,6 +1,7 @@
 //! The web build's sign-in screen: shown instead of the dashboard while the service refuses this
 //! browser (401 with `X-Hooked-Auth`). In `login` mode it takes the owner's password for a session
-//! cookie (`Hooked::sign_in`, which reloads the page); in `tokens` mode a browser cannot sign in.
+//! cookie (`Hooked::sign_in`, which reloads the page), with one button per external sign-in method
+//! below it (`Hooked::sign_in_with`); in `tokens` mode a browser cannot sign in.
 
 use rune::{El, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit, TextInput};
@@ -67,6 +68,22 @@ pub fn view(s: &Hooked, k: &Kit, mode: &str) -> El {
                         .key("signin-go"),
                 ),
             );
+        if !a.methods.is_empty() {
+            panel = panel.child(text("or").font(k.ty.text_small).color(k.c.text_muted));
+        }
+        for (id, label) in &a.methods {
+            let key = format!("signin-method-{id}");
+            let id = id.clone();
+            panel = panel.child(
+                Button::new(label.as_str())
+                    .variant(ButtonVariant::Neutral)
+                    .control_size(ControlSize::Regular)
+                    .on_press(move |s: &mut Hooked| s.sign_in_with(&id))
+                    .build(k)
+                    .w_full()
+                    .key(key),
+            );
+        }
     }
     col()
         .key("signin-screen")

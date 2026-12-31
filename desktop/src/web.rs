@@ -80,6 +80,23 @@ pub fn reload() {
     let _ = window().location().reload();
 }
 
+/// Leaves the app for `url` in this tab: an external sign-in goes to its provider and comes back.
+pub fn go(url: &str) {
+    let _ = window().location().assign(url);
+}
+
+/// The value of `name` in the page's query string, then the query is dropped from the address bar
+/// (a reload must not show it again). Only for plain values: nothing is percent-decoded.
+pub fn take_query(name: &str) -> Option<String> {
+    let search = window().location().search().unwrap_or_default();
+    let value = crate::access::query_value(&search, name)?;
+    let path = window().location().pathname().unwrap_or_else(|_| "/".into());
+    if let Ok(history) = window().history() {
+        let _ = history.replace_state_with_url(&JsValue::NULL, "", Some(&path));
+    }
+    Some(value)
+}
+
 /// The raw bytes at `url`, for images and media.
 pub fn bytes(url: &str) -> Result<(u16, Vec<u8>), String> {
     if rune::task::can_wait() {

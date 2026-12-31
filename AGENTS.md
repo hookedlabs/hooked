@@ -280,7 +280,8 @@ Stats, Memory, Skills, Prompts, Cron, Learning (off by default: a
 `server/settings.js`). Session lens: Trace, and any extension's web lens (`contributes.lens.items`,
 `desktop/src/web_lens.rs`: the desktop app draws it with no code of the extension's own). Review
 filter: Hide tests (desktop app, native and web). Service builds of the desktop app: Client builds
-(off by default). Agent tools only: Panels, Side quests (off by default). Settings and background
+(off by default). Agent tools only: Panels, Side quests (off by default). Browser sign-in: OIDC (off by
+default; a sign-in method the core runs, `server/loginMethods.js`). Settings and background
 work: the 5-hour window (`warmup`), Auto-pull, Worktree cleanup, Auto-tags. The full list, the
 contract and what stays in the core and why are in `docs/extensions.md`. Each bundled extension's
 README holds its own rules and traps; read it before touching the extension.

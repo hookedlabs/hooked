@@ -6,6 +6,9 @@
 //! The web build signs in here too: a service in `login` mode answers the API with 401 and
 //! `X-Hooked-Auth: login` until the browser holds a session cookie, and the app then shows the
 //! sign-in screen (`view::signin`) instead of the dashboard. Signing in or out reloads the page.
+//! Besides the password, the screen offers the sign-in methods extensions register
+//! (`/api/auth/methods`, `server/loginMethods.js`): a button leaves for the provider, which sends
+//! the browser back signed in, or to `/?signin_error=<word>`.
 
 use rune::TextEdit;
 use serde_json::{Value, json};
@@ -37,6 +40,9 @@ pub struct Access {
     /// The sign-in screen's password and what it said.
     pub signin: TextEdit,
     pub signin_msg: String,
+    /// The external sign-in methods: (id, label). Asked once, when the sign-in screen first shows.
+    pub methods: Vec<(String, String)>,
+    pub methods_asked: bool,
 }
 
 impl Default for Access {
@@ -58,6 +64,8 @@ impl Default for Access {
             busy: false,
             signin: TextEdit::new("").secure(),
             signin_msg: String::new(),
+            methods: Vec::new(),
+            methods_asked: false,
         }
     }
 }
@@ -76,6 +84,36 @@ pub fn mode_blocked(mode: &str, has_password: bool, tokens: usize) -> Option<&'s
         "tokens" if tokens == 0 => Some("Create a device token first"),
         _ => None,
     }
+}
+
+/// What the sign-in screen says for the word an external sign-in came back with.
+pub fn signin_error_message(code: &str) -> &'static str {
+    match code {
+        "denied" => "This account is not allowed to use this hooked.",
+        "expired" => "The sign-in took too long or was started in another browser. Try again.",
+        "unavailable" => "This sign-in method is not available any more. Use the password.",
+        "rate_limited" => "Too many failed attempts, try again later.",
+        _ => "The sign-in did not complete. Try again, or use the password.",
+    }
+}
+
+/// The value of `name` in a query string (`?a=1&b=2`), as is.
+pub fn query_value(search: &str, name: &str) -> Option<String> {
+    search
+        .trim_start_matches('?')
+        .split('&')
+        .filter_map(|kv| kv.split_once('='))
+        .find(|(k, _)| *k == name)
+        .map(|(_, v)| v.to_string())
+}
+
+/// `{ methods: [{ id, label }] }` → (id, label) pairs, skipping malformed entries.
+pub fn parse_methods(v: &Value) -> Vec<(String, String)> {
+    let pair = |m: &Value| Some((m["id"].as_str()?.to_string(), m["label"].as_str()?.to_string()));
+    v["methods"]
+        .as_array()
+        .map(|a| a.iter().filter_map(pair).collect())
+        .unwrap_or_default()
 }
 
 /// The error a refused call explains in its body, else a generic one.
@@ -279,6 +317,32 @@ impl Hooked {
         );
     }
 
+    /// The web build, once the service asks this browser to sign in: the external methods to offer,
+    /// and the error an external sign-in came back with.
+    pub fn poll_signin(&mut self) {
+        #[cfg(target_arch = "wasm32")]
+        if !self.pages.access.methods_asked
+            && crate::server::auth_mode().as_deref() == Some("login")
+        {
+            self.pages.access.methods_asked = true;
+            if let Some(code) = crate::web::take_query("signin_error") {
+                self.pages.access.signin_msg = signin_error_message(&code).to_string();
+            }
+            self.spawn(
+                || api::get("/api/auth/methods").map(|v| parse_methods(&v)).unwrap_or_default(),
+                |s, methods, _| s.pages.access.methods = methods,
+            );
+        }
+    }
+
+    /// Off to an external method's provider, in this tab.
+    pub fn sign_in_with(&mut self, id: &str) {
+        #[cfg(target_arch = "wasm32")]
+        crate::web::go(&format!("/api/auth/external/{}/start", api::enc(id)));
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = id;
+    }
+
     /// The web sign-in: the password for a session cookie, then the page again.
     pub fn sign_in(&mut self) {
         let password = self.pages.access.signin.text.clone();
@@ -325,5 +389,17 @@ mod tests {
         assert_eq!(mode_blocked("tokens", true, 0), Some("Create a device token first"));
         assert_eq!(mode_blocked("off", false, 0), None);
         assert_eq!(scopes(&json!({ "scopes": ["read", "drive"] })), "read, drive");
+    }
+
+    #[test]
+    fn external_sign_in_methods_and_errors() {
+        let v = json!({ "methods": [{ "id": "oidc", "label": "Sign in with Dex" }, { "id": 3 }] });
+        assert_eq!(parse_methods(&v), vec![("oidc".to_string(), "Sign in with Dex".to_string())]);
+        assert_eq!(parse_methods(&json!({})), vec![]);
+        assert_eq!(query_value("?x=1&signin_error=denied", "signin_error").as_deref(), Some("denied"));
+        assert_eq!(query_value("", "signin_error"), None);
+        assert!(signin_error_message("denied").contains("not allowed"));
+        // An unknown word, whatever it says, gets the generic message.
+        assert_eq!(signin_error_message("<script>"), signin_error_message("failed"));
     }
 }

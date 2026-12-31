@@ -107,6 +107,15 @@ With oauth2-proxy: `--pass-access-token --set-xauthrequest`, and the forwardAuth
 login: once it expires hooked falls back to its own login, so keep it as long as the proxy's session.
 Writes carry the same Origin check as cookie sessions.
 
+## Sign in through an OIDC provider
+
+Without a proxy, hooked's own sign-in screen can offer a button for an OpenID Connect provider
+(Dex, Keycloak…) next to the password: the bundled `oidc` extension, off by default. Its README
+(`extensions/oidc/README.md`) has the settings, a complete Dex `config.yaml` and the traps. In a pod,
+give the client secret as a Secret mounted as a file or a variable, and refer to it
+(`oidc.clientSecret: "file:/var/run/secrets/hooked/oidc"` or `"env:HOOKED_OIDC_CLIENT_SECRET"`),
+never inline: `GET /api/settings` returns every setting.
+
 ## MCP servers
 
 `mcpServers` is given to every session, whatever its account: the `mcpServers` of a project's
