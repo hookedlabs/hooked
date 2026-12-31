@@ -1,0 +1,35 @@
+{
+  "oidc.issuer": {
+    "type": "string", "trim": true, "allowEmpty": true, "pattern": "^https?://\\S+$", "maxLength": 500, "default": "",
+    "label": "Issuer URL", "placeholder": "https://dex.example.com",
+    "hint": "The provider's issuer, exactly as its discovery document names it."
+  },
+  "oidc.clientId": {
+    "type": "string", "trim": true, "maxLength": 200, "default": "",
+    "label": "Client ID", "placeholder": "hooked"
+  },
+  "oidc.clientSecret": {
+    "type": "string", "trim": true, "allowEmpty": true, "pattern": "^(env:[A-Za-z_][A-Za-z0-9_]*|file:(/|~/)\\S+)$", "maxLength": 500, "default": "",
+    "label": "Client secret (reference)", "placeholder": "file:~/.config/hooked/oidc-secret",
+    "hint": "Where to read the secret: env:NAME or file:/path. Never the secret itself, which every client of the settings could read. Empty for a public client."
+  },
+  "oidc.label": {
+    "type": "string", "trim": true, "notBlank": true, "maxLength": 60, "default": "Sign in with SSO",
+    "label": "Button label"
+  },
+  "oidc.allowedEmails": {
+    "type": "list", "items": { "type": "string", "trim": true, "notBlank": true, "maxLength": 320 }, "dedupe": true, "maxItems": 200, "default": [],
+    "label": "Allowed e-mails",
+    "hint": "Verified e-mails that may sign in. Whoever signs in becomes the owner. With both lists empty, nobody can."
+  },
+  "oidc.allowedGroups": {
+    "type": "list", "items": { "type": "string", "trim": true, "notBlank": true, "maxLength": 200 }, "dedupe": true, "maxItems": 200, "default": [],
+    "label": "Allowed groups",
+    "hint": "Groups of the ID token's groups claim that may sign in."
+  },
+  "oidc.publicUrl": {
+    "type": "string", "trim": true, "allowEmpty": true, "pattern": "^https?://[^/\\s]+$", "maxLength": 500, "default": "",
+    "label": "Public URL of hooked", "placeholder": "https://hooked.example.com",
+    "hint": "Optional: the origin the provider sends the browser back to. Empty: the one the browser used."
+  }
+}

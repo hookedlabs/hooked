@@ -25,6 +25,7 @@ one needs no rebuild and no restart, so no driven session is cut.
 | Learning | `extensions/learning` | full contract | Driven sessions review themselves into a skill library of hooked's own (off by default) |
 | Hide tests | `extensions/hide-tests` | full contract | A Hide tests button in the Review lens's toolbar |
 | Client builds | `extensions/client-builds` | full contract | Builds the desktop app from the service's checkout on demand and serves it: `/api/client-builds`, the desktop app's Builds → This service (off by default) |
+| OIDC sign-in | `extensions/oidc` | full contract | A "Sign in with …" button on the browser's sign-in screen, through an OpenID Connect provider such as Dex (off by default) |
 
 Everything else is the core: see "What stays in the core" below. Each extension's README holds its
 own rules and traps.
@@ -209,6 +210,22 @@ Folders starting with `.` or ending in `.next` / `.prev` are ignored (the stagin
   `selected`, the keys of the picked items in the order they were picked. A bar button with
   `min: n` stays off until n items are picked (1 by default). An item with `selectable: false`
   has no checkbox. Items that leave the list leave the selection, and a successful post clears it.
+- **Sign-in methods** (`ctx.registerLoginMethod({ label, start, finish })`, from `start()` while
+  the extension runs; `server/loginMethods.js`): a button on the browser's sign-in screen, under
+  the password, at most one per extension, under its id. The core owns everything that decides who
+  gets in: the routes `/api/auth/external/<id>/start` and `/callback` (open without a principal in
+  `login` mode, whatever the id: for a method that is not registered they send the browser back to
+  the sign-in screen), a single-use `state` bound to the browser (`hooked_login_tx`, SameSite=Lax,
+  10 minutes), an attempt limit of their own (10 refusals per client per 15 minutes, counted only
+  after a valid transaction, apart from the password's both ways, so that a page firing forged
+  callbacks cannot lock the password out), and the session cookie. `start({ state, callbackPath, request })` answers `{ url, data }`: where to send
+  the browser (the URL carries `state`), and what to hand back to `finish({ params, data, request })`,
+  which answers `{ ok: true }` or `{ ok: false, reason: 'denied' | 'failed' }`. The extension never
+  creates a session. The method goes when the extension stops (the registry drops it on
+  deactivate, whatever `stop()` does), and a sign-in that comes back after that lands on the
+  sign-in screen as `unavailable`. The
+  screen reads `GET /api/auth/methods` (public: ids and labels only) and shows a refusal from the
+  word in `/?signin_error=`. OIDC is one.
 - **Badge and notifications.** `ctx.setBadge({ count })` shows a count next to the extension's page
   in the navigation (and on the More menu when the page sits there); `{ count: 0 }` or `null` hides
   it, and a stop clears it. `GET /api/extensions` lists it as `badge`. `ctx.notify({ key, title,
@@ -307,7 +324,10 @@ and `test/extensions.test.mjs` pins the list.
   (`setBadge`, `notify`, see "Badge and notifications"); `log`;
   this hooked (`port`, `hookedVersion`); the caller of a route as the core's guard authenticated it
   (`principalOf`, `requestAddress`, `requestRateKey`, `isOwner`, `publicOrigin`); authentication
-  (`authMode`, `registerTokenVerifier`, `unregisterTokenVerifier`, `internalToken`); other machines'
+  (`authMode`, `registerTokenVerifier`, `unregisterTokenVerifier`, `internalToken`,
+  `registerLoginMethod`, `unregisterLoginMethod` (see "Sign-in methods"), `verifyJwt` (a JWT checked
+  against a public key: signature, issuer, audience, expiry), `resolveSecretMap` (`{ fromEnv }` /
+  `{ file }` secret references, `server/secretValues.js`)); other machines'
   sessions (`registerSessionSource`, `unregisterSessionSource`, `listSessionSources`,
   `notifySourceTick`) and the relay policy (`DROP_REQUEST_HEADERS`, `DROP_RESPONSE_HEADERS`,
   `MACHINE_PRIVATE_PATH`, `forwardRequestHeaders`, `relayResponse`); one-time codes and attempt
@@ -321,7 +341,7 @@ Not every feature can be switched off, and some cannot move yet. The reasons:
 |---|---|
 | Sessions and their driving, providers and engines, list and conversation, Review, the dock, worktree creation, search, the MCP lens, tags, groups, incognito, trash, fork, accounts and usage gauges, auto-compact | the product itself (spec of the extensions) |
 | Settings and the extension registry | the infrastructure (the keys of an extension come from its `settings.json`) |
-| Authentication and access (`server/auth.js`, pairing codes, the guard in `src/hooks.server.js`) | it decides who reaches every route, extensions' included; an extension that is off must not open or close the door |
+| Authentication and access (`server/auth.js`, pairing codes, the guard in `src/hooks.server.js`, the sign-in methods' routes, transaction and session in `server/loginMethods.js`) | it decides who reaches every route, extensions' included; an extension that is off must not open or close the door. An extension may only add a way to sign in (a sign-in method, a token verifier) while it runs: the core checks the transaction and creates the session, the password stays, and switching to `login` still needs it |
 | Other machines' sessions: the session sources, the routing of a request naming one, `/n/<node>/api/…` (`server/sessionSources.js`, `remoteRoute.js`, `machineProxy.js`) | they sit in the core's request path (the session list, every per-session route); the hub extension fills them through `ctx` |
 | Terminal (the drawer, `!!cmd`) | its PTY layer also runs the composer's `!!cmd` (an interactive command in the conversation, core), it needs `node-pty`, a native npm module an extension may not import, and the drawer is not a lens |
 | Git sync of hooked's own checkout, Claude Code updates | they update hooked and its CLI; switching them off by mistake blocks updates |

@@ -1,0 +1,9 @@
+{
+  "id": "oidc",
+  "label": "OIDC sign-in",
+  "version": "1.0.0",
+  "api": 1,
+  "description": "Sign in to hooked from a browser through an OpenID Connect provider (Dex, Keycloak…), next to the password.",
+  "icon": "lock",
+  "default": false
+}

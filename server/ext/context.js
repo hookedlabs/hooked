@@ -37,6 +37,9 @@ import { ok, fail, readJson, toPromise } from '../../src/lib/server/respond.js';
 import { broadcastEvent } from '../../src/lib/server/live.js';
 import { publicOrigin } from '../../src/lib/server/origin.js';
 import { authMode, internalToken, registerTokenVerifier, unregisterTokenVerifier, principalOf, requestAddress, requestRateKey, isOwner } from '../auth.js';
+import { registerLoginMethod, unregisterLoginMethod } from '../loginMethods.js';
+import { verifyJwt } from '../proxyAuth.js';
+import { resolveSecretMap } from '../secretValues.js';
 import { registerSessionSource, unregisterSessionSource, listSessionSources, notifySourceTick } from '../sessionSources.js';
 import { DROP_REQUEST_HEADERS, DROP_RESPONSE_HEADERS, MACHINE_PRIVATE_PATH } from '../relayPolicy.js';
 import { createCodeStore, createAttemptLimiter } from '../oneTimeCodes.js';
@@ -73,7 +76,7 @@ function normalizeNotification(id, n) {
   return { extension: id, key: cut(n.key || Date.now().toString(36), 120), title: cut(n.title, 200), body: cut(n.body, 500), open };
 }
 
-function buildContext({ id, service, reservedTags = () => ['incognito'], extensionActive = () => false, setBadge = () => {} }) {
+function buildContext({ id, service, reservedTags = () => ['incognito'], extensionActive = () => false, setBadge = () => {}, running = () => false }) {
   const dataDir = path.join(HOOKED_DIR, 'extension-data', id);
   return Object.freeze({
     id,
@@ -158,6 +161,18 @@ function buildContext({ id, service, reservedTags = () => ['incognito'], extensi
     // (`registerTokenVerifier(name, (token, event) => principal | null)`), and hooked's internal
     // token, the one its own MCP server carries (calls to this hooked's API from the extension).
     authMode, registerTokenVerifier, unregisterTokenVerifier, internalToken,
+    // A browser sign-in method of the extension's own, under its id (server/loginMethods.js:
+    // `{ label, start, finish }`): the core runs the routes, the transaction and the session; the
+    // method only answers with an identity or a refusal. Only while the extension runs (from
+    // start(), not from api.js, which loads even when it is off), and dropped when it stops. Then a
+    // JWT check against a key (server/proxyAuth.js: `verifyJwt(token, { key, issuer, audience })` →
+    // claims | null), and secret references (server/secretValues.js: `{ fromEnv }` / `{ file }`).
+    registerLoginMethod: (spec) => {
+      if (!running()) throw new Error('a sign-in method is registered from start(), while the extension runs');
+      registerLoginMethod(id, spec);
+    },
+    unregisterLoginMethod: () => unregisterLoginMethod(id),
+    verifyJwt, resolveSecretMap,
     // Other machines' sessions in the list (server/sessionSources.js): one source per machine,
     // `{ label, list(), status(), request(method, path, init) }`, and a tick when its sessions moved.
     registerSessionSource, unregisterSessionSource, listSessionSources, notifySourceTick,

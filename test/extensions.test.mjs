@@ -389,6 +389,8 @@ describe('facades (EXTENSION_API 1)', () => {
       'hookedVersion', 'internalToken', 'isOwner', 'listSessionSources', 'notifySourceTick', 'port', 'principalOf',
       'publicOrigin', 'registerSessionSource', 'registerTokenVerifier', 'relayResponse', 'requestAddress',
       'requestRateKey', 'unregisterSessionSource', 'unregisterTokenVerifier',
+      // browser sign-in methods (the oidc extension)
+      'registerLoginMethod', 'resolveSecretMap', 'unregisterLoginMethod', 'verifyJwt',
     ].sort());
   });
 
