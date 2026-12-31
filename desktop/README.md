@@ -16,6 +16,10 @@ and stores that token as if it had been typed. An unknown, expired or used code,
 server setting is left as it was. `HOOKED_URL` overrides the address. The token is kept in the
 app's prefs file, chmod 0600 on unix, not in the keychain yet (`src/server.rs`).
 
+Every server connected to is remembered with its token (`src/servers.rs`). From the second one on, a
+menu in the top bar switches between them, as do the palette and ⌘⇧E (back to the previous one);
+Settings → This app → Server forgets one.
+
 ```sh
 mise run desktop-dev   # run from source with live editing
 mise run desktop-run   # run from source once, no live editing
@@ -332,7 +336,7 @@ cargo run -- --snap /tmp/split.png --size 1600x900 -- --session <id> --split
 cargo run -- --snap /tmp/panel.png --size 1440x900 -- --panel panels/progress   # a show_panel JavaScript script, with its state.json (add --panel-minimized for the pill)
 cargo run -- --window quick --snap /tmp/quick.png --size 760x500
 cargo run -- --snap /tmp/sidebar.png --size 1440x900 -- --session <id> --open-section archived   # any section
-cargo run -- --snap /tmp/menus.png --size 1440x900 -- --session <id> --snooze-menu   # --sort-menu, --filter-menu, --more-menu, --model-menu, --effort-menu
+cargo run -- --snap /tmp/menus.png --size 1440x900 -- --session <id> --snooze-menu   # --sort-menu, --filter-menu, --more-menu, --server-menu, --model-menu, --effort-menu
 cargo run -- --snap /tmp/filter.png --size 1440x900 -- --session <id> --picker filter-repo   # filter-tag
 HOOKED_INCIDENT_BIN=scripts/fake-incident cargo run -- --snap /tmp/inc.png --size 1440x900 -- --page incidents --incident INC-409   # --scope merged, --team, --merge
 ```

@@ -6,7 +6,7 @@ use rune_kit::ShortcutRecorderState;
 use crate::app::{Hooked, Page};
 
 /// The web's `SHORTCUT_DEFS`: id, label, default chord.
-pub const ACTIONS: [(&str, &str, &str); 22] = [
+pub const ACTIONS: [(&str, &str, &str); 23] = [
     ("command-palette", "Omnibar", "mod+p"),
     ("commands-only", "Omnibar (commands only)", "mod+shift+p"),
     ("new-session", "New session", "mod+n"),
@@ -33,6 +33,7 @@ pub const ACTIONS: [(&str, &str, &str); 22] = [
     ),
     ("focus-mode", "Toggle focus mode", "mod+shift+f"),
     ("theme-cycle", "Cycle theme", "mod+shift+t"),
+    ("switch-server", "Switch to the previous server", "mod+shift+e"),
     ("review-file", "Mark the current file reviewed", "v"),
     ("zoom-in", "Zoom in", "mod+equal"),
     ("zoom-out", "Zoom out", "mod+minus"),
@@ -42,6 +43,11 @@ pub const ACTIONS: [(&str, &str, &str); 22] = [
 /// The zoom shortcuts: the browser zooms the web build itself, so they stay its own there.
 pub fn is_zoom(id: &str) -> bool {
     id.starts_with("zoom-")
+}
+
+/// The shortcuts the web build leaves out: zoom, and the server it is served by.
+pub fn native_only(id: &str) -> bool {
+    is_zoom(id) || id == "switch-server"
 }
 
 /// The page a `go-…` shortcut opens, for those that belong to an extension.
@@ -131,7 +137,7 @@ impl Hooked {
     /// Runs `id`; false when it doesn't apply here, so the key goes on to the focused field.
     pub fn run_shortcut(&mut self, id: &str, tx: &mut Tx) -> bool {
         let session = self.page == Page::Session;
-        if is_zoom(id) && cfg!(target_arch = "wasm32") {
+        if native_only(id) && cfg!(target_arch = "wasm32") {
             return false;
         }
         // A page whose extension is off (or Memory without the Claude account): inert.
@@ -166,6 +172,7 @@ impl Hooked {
             "split-session" => self.toggle_split(),
             "focus-mode" => self.focus = !self.focus,
             "theme-cycle" => self.cycle_theme(),
+            "switch-server" => return self.toggle_server(),
             "zoom-in" => self.zoom_ui(1),
             "zoom-out" => self.zoom_ui(-1),
             "zoom-reset" => self.zoom_ui(0),

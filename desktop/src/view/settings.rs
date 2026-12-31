@@ -1202,7 +1202,44 @@ fn server_block(s: &Hooked, k: &Kit) -> El {
                     .flex_wrap()
                     .child(link)
                     .child(paste),
-            ),
+            )
+            .children(s.server_choices().into_iter().map(|x| saved_server(s, k, x.url))),
+    )
+}
+
+fn saved_server(s: &Hooked, k: &Kit, url: String) -> El {
+    let r = row()
+        .key(format!("srv-{url}"))
+        .w_full()
+        .gap(8.0)
+        .center_y()
+        .child(
+            text(url.clone())
+                .font(k.ty.text_small)
+                .color(k.c.text_muted)
+                .truncate()
+                .grow(1.0)
+                .min_w(0.0),
+        );
+    if s.is_current_server(&url) {
+        return r.child(
+            text("In use")
+                .font(k.ty.text_xsmall_medium)
+                .color(k.c.text_faint),
+        );
+    }
+    let (pick, forget) = (url.clone(), url.clone());
+    r.child(small_button(k, "Switch", format!("srv-pick-{url}"), move |s| {
+        s.pick_server(&pick)
+    }))
+    .child(
+        IconButton::new(&icons::CLOSE)
+            .variant(IconButtonVariant::GhostMuted)
+            .control_size(ControlSize::Small)
+            .label(format!("Forget {url}"))
+            .help("Forget this server and its token")
+            .on_press(move |s: &mut Hooked| s.forget_server(&forget))
+            .build(k),
     )
 }
 
@@ -3294,7 +3331,7 @@ fn shortcuts_card(s: &Hooked, k: &Kit) -> El {
     use rune_kit::ShortcutRecorder;
     let mut c = card(k, "set-keys", "KEYBOARD SHORTCUTS");
     for (id, label, _) in crate::shortcuts::ACTIONS {
-        if crate::shortcuts::is_zoom(id) && cfg!(target_arch = "wasm32") {
+        if crate::shortcuts::native_only(id) && cfg!(target_arch = "wasm32") {
             continue;
         }
         if crate::shortcuts::action_page(id).is_some_and(|p| !s.nav_page_on(p)) {

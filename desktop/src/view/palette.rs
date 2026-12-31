@@ -16,6 +16,8 @@ pub struct Cmd {
     pub run: fn(&mut Hooked, &mut Tx),
     /// Set for an extension's page, which a plain `fn` cannot name.
     pub page: Option<Page>,
+    /// Set for a saved server, likewise.
+    pub server: Option<String>,
 }
 
 pub enum Hit {
@@ -39,6 +41,7 @@ fn cmd(
         keys,
         run,
         page: None,
+        server: None,
     }
 }
 
@@ -158,6 +161,15 @@ pub fn commands(s: &Hooked) -> Vec<Cmd> {
         };
         let mut c = cmd(nav, icon, format!("Go to {label}"), keys, |_, _| {});
         c.page = Some(page);
+        out.push(c);
+    }
+    for x in s.server_choices() {
+        if s.is_current_server(&x.url) {
+            continue;
+        }
+        let name = format!("Switch to server {}", crate::servers::label(&x.url));
+        let mut c = cmd("Server", &icons::MONITOR, name, "", |_, _| {});
+        c.server = Some(x.url);
         out.push(c);
     }
     #[cfg(feature = "knobs")]
@@ -470,6 +482,9 @@ pub fn run(s: &mut Hooked, index: usize, tx: &mut Tx) {
     match h {
         Hit::Session(id) | Hit::Citation { id, .. } => s.open_session(&id),
         Hit::Cmd(Cmd { page: Some(p), .. }) => s.go(p),
+        Hit::Cmd(Cmd {
+            server: Some(url), ..
+        }) => s.pick_server(&url),
         Hit::Cmd(c) => (c.run)(s, tx),
         Hit::MoreCitations(_) => {}
     }

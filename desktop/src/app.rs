@@ -106,6 +106,8 @@ pub enum Popup {
     More,
     /// The top bar's menu of the pages not shown as tabs.
     Nav,
+    /// The top bar's menu of the saved servers.
+    Server,
     Model,
     Effort,
     /// The mode, model and effort shown under the composer, each a menu of its own.
@@ -185,6 +187,8 @@ pub struct Hooked {
     /// Remote hooked instances (`crate::remote`): the switch, off by default, and the list.
     pub remote_on: bool,
     pub remotes: Vec<crate::remote::Instance>,
+    /// The servers this app has been connected to (`crate::servers`), most recently used first.
+    pub servers: Vec<crate::servers::Saved>,
     pub picker: Option<crate::organize::Picker>,
     pub gauges: Vec<Gauge>,
     /// The connection profiles of the service (`crate::profiles`), loaded at start and when a
@@ -551,6 +555,7 @@ impl Hooked {
         crate::server::protect(prefs.path());
         let remote_on: bool = prefs.get("remoteInstances").unwrap_or(false);
         let remotes: Vec<crate::remote::Instance> = prefs.get("remotes").unwrap_or_default();
+        let servers = prefs.get("servers").unwrap_or_default();
         crate::remote::configure(remote_on, &remotes);
         crate::remote::first_poll(Duration::from_millis(700));
         let sidebar_open = prefs.get("sidebarOpen").unwrap_or(true);
@@ -584,6 +589,7 @@ impl Hooked {
             incognito,
             remote_on,
             remotes,
+            servers,
             picker: None,
             gauges: Vec::new(),
             profiles: Vec::new(),
@@ -806,31 +812,10 @@ impl Hooked {
                     Page::Deck
                 }),
             };
-            s.new_mode = s
-                .setting("defaultMode")
-                .as_str()
-                .filter(|m| !m.is_empty())
-                .unwrap_or("default")
-                .to_string();
-            s.new_effort = s
-                .setting("defaultEffort")
-                .as_str()
-                .filter(|m| !m.is_empty())
-                .map(str::to_string);
-            s.new_model = s
-                .setting("defaultModel")
-                .as_str()
-                .filter(|m| !m.is_empty())
-                .map(str::to_string);
+            s.apply_new_defaults();
         }
         s.profiles = crate::profiles::list().unwrap_or_default();
         s.load_usage();
-        // The settings' default provider is where a new session starts, when it is enabled.
-        if let Some(d) = s.setting("defaultProvider").as_str().map(str::to_string) {
-            if s.providers.is_enabled(&d) {
-                s.new_provider = d;
-            }
-        }
         let args = rune::extra_args();
         s.term.height = s.prefs.get("termHeight");
         s.term.side = s.prefs.get("termSide").unwrap_or(false);
@@ -968,6 +953,9 @@ impl Hooked {
         }
         if args.iter().any(|a| a == "--nav-menu") {
             s.popup = Some(Popup::Nav);
+        }
+        if args.iter().any(|a| a == "--server-menu") {
+            s.popup = Some(Popup::Server);
         }
         if args.iter().any(|a| a == "--model-menu") {
             s.popup = Some(Popup::Model);
@@ -1280,6 +1268,25 @@ impl Hooked {
         crate::server::protect(self.prefs.path());
     }
 
+    /// Where a new session starts, from the service's settings.
+    pub fn apply_new_defaults(&mut self) {
+        let text = |s: &Hooked, key: &str| {
+            s.setting(key)
+                .as_str()
+                .filter(|m| !m.is_empty())
+                .map(str::to_string)
+        };
+        self.new_mode = text(self, "defaultMode").unwrap_or_else(|| "default".into());
+        self.new_effort = text(self, "defaultEffort");
+        self.new_model = text(self, "defaultModel");
+        // Before the first list the providers are unknown; the list then drops a disabled one.
+        if let Some(d) = text(self, "defaultProvider")
+            && (!self.connected || self.providers.is_enabled(&d))
+        {
+            self.new_provider = d;
+        }
+    }
+
     /// Applies the address and token typed in Settings → This app → Server (empty address: back
     /// to this machine's port 4123), and has everything that was read from the old service read
     /// again.
@@ -1294,13 +1301,24 @@ impl Hooked {
             };
             Some(u)
         };
-        let token = crate::server::clean_token(Some(&self.pages.server_token.text));
+        let mut token = crate::server::clean_token(Some(&self.pages.server_token.text));
+        // The field still holds the current server's token: another saved server has its own.
+        let target = url.clone().unwrap_or_else(api::default_base);
+        if token == crate::server::token()
+            && !self.is_current_server(&target)
+            && let Some(own) = self.saved_token(&target)
+        {
+            token = Some(own);
+        }
         self.switch_server(url, token);
     }
 
     /// Talks to `url` (`None`: this machine's port 4123) with `token` from now on: saved in the
     /// prefs, and everything read from the old service read again. Also what a pairing link does.
     pub fn switch_server(&mut self, url: Option<String>, token: Option<String>) {
+        let old = api::base();
+        self.remember_server();
+        self.leave_server();
         // The fields show what is in force, so a bare `box` reads `http://box:4123` afterwards.
         self.pages.server_url = TextEdit::new(url.clone().unwrap_or_default());
         self.pages.server_token = TextEdit::new(token.clone().unwrap_or_default()).secure();
@@ -1317,11 +1335,18 @@ impl Hooked {
         api::set_server(url);
         crate::hub::reset();
         self.reset_update();
+        self.remember_server();
         self.connected = false;
         self.tray_dirty = true;
         self.pages.settings_stale = true;
+        // The same address with another token still serves the same sessions.
+        if self.is_current_server(&old) {
+            self.refresh_detail();
+        } else {
+            self.clear_server_state();
+            self.load_server_state();
+        }
         self.refresh_sessions();
-        self.refresh_detail();
         self.spawn(api::capabilities, |s, r, _| {
             if let Ok(caps) = r {
                 s.caps = caps;
@@ -3684,6 +3709,7 @@ mod link_tests {
 
 impl Hooked {
     pub fn refresh_sessions(&self) {
+        let epoch = api::server_epoch();
         self.spawn(
             || {
                 (
@@ -3693,7 +3719,9 @@ impl Hooked {
                     api::folders().ok(),
                 )
             },
-            |s, (r, meta, tags, folders), _| match r {
+            // The answer of a server left meanwhile is not this one's.
+            move |s, (r, meta, tags, folders), _| match r {
+                _ if api::server_epoch() != epoch => {}
                 Ok((list, providers)) => {
                     if let Some(t) = tags {
                         s.tags = t;
@@ -3820,6 +3848,7 @@ fn refresh_on_ticks(h: AppHandle<Hooked>, ticks: std::sync::mpsc::Receiver<()>) 
 }
 
 fn reload_list(h: &AppHandle<Hooked>) {
+    let epoch = api::server_epoch();
     if let (Ok(list), meta, tags, folders) = (
         api::sessions(),
         api::session_meta().ok(),
@@ -3827,6 +3856,9 @@ fn reload_list(h: &AppHandle<Hooked>) {
         api::folders().ok(),
     ) {
         h.update(move |s, _| {
+            if api::server_epoch() != epoch {
+                return;
+            }
             if let Some(t) = tags {
                 s.tags = t;
             }
@@ -3873,7 +3905,7 @@ pub fn start_workers(h: Option<AppHandle<Hooked>>) {
             let r = api::follow("/api/stream", |payload| {
                 on_stream_event(&h, &tick, epoch, payload)
             });
-            if r.is_err() {
+            if r.is_err() && api::server_epoch() == epoch {
                 h.update(|s, _| {
                     s.connected = false;
                     s.tray_dirty = true;

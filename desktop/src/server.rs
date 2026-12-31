@@ -375,7 +375,13 @@ impl crate::app::Hooked {
         let token = p
             .token
             .clone()
-            .or_else(|| if same_server { token() } else { None });
+            .or_else(|| {
+                if same_server {
+                    token()
+                } else {
+                    self.saved_token(&p.url)
+                }
+            });
         self.pages.server_link = rune::TextEdit::new("");
         self.switch_server(Some(p.url.clone()), token);
         self.flash(format!("✓ Connected to {}", p.url), false);

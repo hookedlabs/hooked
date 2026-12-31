@@ -44,6 +44,7 @@ mod remote;
 mod review_filter;
 mod sections;
 mod server;
+mod servers;
 mod setup;
 mod shortcuts;
 mod single;
