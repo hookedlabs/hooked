@@ -40,6 +40,7 @@ Under `oidc` in hooked's `settings.json`, edited in Settings → Extensions → 
 No button shows until `issuer` and `clientId` are set. The settings apply to the next sign-in.
 
 The callback URL to register at the provider is `<public URL>/api/auth/external/oidc/callback`.
+The iOS and Android apps sign in through the same URL, so there is nothing more to register.
 
 ## Dex
 
@@ -125,6 +126,9 @@ And in hooked's `settings.json`:
 - **Groups need a connector that has them.** Dex's local users have no groups: allow them by e-mail.
 - **No sign-out at the provider.** hooked's Sign out ends the hooked session only; the next click
   on the button may sign straight back in while the provider's session lasts.
+- **In an app, `publicUrl` is what the pairing link carries.** The app's sign-in ends on
+  `hooked://connect?host=…&port=…&code=…`, built from the origin the browser reached hooked at, and
+  the app then talks to that host. Behind a proxy, make sure `X-Forwarded-Host` is passed on.
 - **A hooked restart forgets the sign-ins in flight** (in memory): the user clicks the button again.
 - Refusals are logged with their reason (`[hooked] extension oidc: sign-in refused: …`), never with
   a code, a token or the secret. The browser only gets a fixed word (`denied`, `failed`, `expired`…).
