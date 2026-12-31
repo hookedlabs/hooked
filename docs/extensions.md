@@ -226,6 +226,13 @@ Folders starting with `.` or ending in `.next` / `.prev` are ignored (the stagin
   sign-in screen as `unavailable`. The
   screen reads `GET /api/auth/methods` (public: ids and labels only) and shows a refusal from the
   word in `/?signin_error=`. OIDC is one.
+  The native apps use the same two routes with `?app=1[&name=<device>]` on `start`, opened in a
+  system browser they own: there is no session to leave in a browser they throw away, so a
+  successful sign-in ends on a pairing link (`hooked://connect?host=…&code=ABCD-EFGH`) that the app
+  redeems for a device token with `POST /api/auth/pair`, and a refused one on
+  `hooked://connect?error=<word>`. The extension sees no difference, and the provider needs no
+  second redirect URI: the callback is the same. Whether a sign-in is an app's is remembered in the
+  transaction, never read from the callback.
 - **Badge and notifications.** `ctx.setBadge({ count })` shows a count next to the extension's page
   in the navigation (and on the More menu when the page sits there); `{ count: 0 }` or `null` hides
   it, and a stop clears it. `GET /api/extensions` lists it as `badge`. `ctx.notify({ key, title,

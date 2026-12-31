@@ -19,6 +19,16 @@
  * transaction counts: a state of 256 random bits cannot be guessed, so an unknown, expired or
  * foreign one costs nothing to send and proves nothing.
  *
+ * A native app (iOS, Android) signs in through the same two routes, with `?app=1` on `start`: it
+ * opens them in a system browser it owns (ASWebAuthenticationSession, Custom Tabs), so the user
+ * sees the provider's real page and hooked's real certificate. There is no session to give such a
+ * browser — the cookie would stay in it — so a successful app sign-in ends on a pairing link
+ * (server/pairing.js), `hooked://connect?host=…&port=…&code=ABCD-EFGH`, the same one Settings →
+ * Access prints: the app redeems the code for a device token over TLS (POST /api/auth/pair). The
+ * deep link therefore carries a one-time code valid 15 minutes, never a token, so another app
+ * racing for the scheme gains nothing it can still use. A refused one ends on
+ * `hooked://connect?error=<word>`, the same fixed words the browser gets.
+ *
  * The transaction: `start` mints a single-use `state` (the provider sends it back as a query
  * parameter) and keeps it in memory for TX_TTL_MS, bound to a random value in the `hooked_login_tx`
  * cookie. That cookie is SameSite=Lax, unlike the session's Strict one, because it has to come back
@@ -29,6 +39,8 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { authMode, createSession, sessionCookie, requestIsHttps, readCookie, rateKeyOf } from './auth.js';
 import { createAttemptLimiter } from './oneTimeCodes.js';
+import { createPairCode, pairingLink } from './pairing.js';
+import { publicOrigin } from '../src/lib/server/origin.js';
 
 const TX_COOKIE = 'hooked_login_tx';
 const EXTERNAL_PATH = '/api/auth/external/';
@@ -38,6 +50,8 @@ const MAX_PENDING = 200;
 const METHOD_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const TX_VALUE = /^[A-Za-z0-9_-]{43}$/;
 const MAX_LABEL = 60;
+// What an app may call the device it is pairing.
+const MAX_DEVICE_NAME = 80;
 // What the sign-in screen is told, as `/?signin_error=<code>`: a fixed word, never the provider's text.
 const SIGNIN_ERRORS = ['unavailable', 'expired', 'denied', 'failed', 'rate_limited'];
 // Refused external sign-ins: at most 10 per client per 15 minutes, as the password login allows.
@@ -82,6 +96,15 @@ function redirect(location, cookies = []) {
 // Back to the app's sign-in screen with a fixed error word: a relative path, never a URL from the request.
 const backToSignIn = (code) => redirect(`/?signin_error=${SIGNIN_ERRORS.includes(code) ? code : 'failed'}`);
 
+const errorWord = (code) => (SIGNIN_ERRORS.includes(code) ? code : 'failed');
+
+// The same, for a native app: its own scheme, so its browser closes instead of showing a web page
+// it cannot use. `app` says whether this sign-in came from one.
+const back = (app, code) => (app ? redirect(`hooked://connect?error=${errorWord(code)}`) : backToSignIn(code));
+
+// An app may name the device it is pairing; anything else is dropped.
+const deviceName = (v) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, MAX_DEVICE_NAME) : '');
+
 function txCookie(value, maxAgeS, secure) {
   return `${TX_COOKIE}=${value}; HttpOnly; SameSite=Lax; Path=${EXTERNAL_PATH}; Max-Age=${maxAgeS}` + (secure ? '; Secure' : '');
 }
@@ -105,9 +128,12 @@ function sameBinding(cookieValue, expected) {
 
 // GET /api/auth/external/<id>/start: off to the provider, with a fresh transaction.
 async function startExternalLogin(event, id) {
+  // `?app=1`: a native app's browser, which ends on a pairing link instead of a session cookie.
+  const app = event.url.searchParams.get('app') === '1';
+  const name = app ? deviceName(event.url.searchParams.get('name')) : '';
   const method = authMode() === 'login' ? G.methods.get(id) : null;
-  if (!method) return backToSignIn('unavailable');
-  if (!LIMIT.allowed(rateKeyOf(event)).allowed) return backToSignIn('rate_limited');
+  if (!method) return back(app, 'unavailable');
+  if (!LIMIT.allowed(rateKeyOf(event)).allowed) return back(app, 'rate_limited');
   // One value per browser, reused while it lasts, so two tabs signing in at once both come back.
   const current = readCookie(event.request.headers.get('cookie'), TX_COOKIE);
   const browser = current && TX_VALUE.test(current) ? current : randomBytes(32).toString('base64url');
@@ -117,11 +143,11 @@ async function startExternalLogin(event, id) {
     out = await method.start({ state, callbackPath: `${EXTERNAL_PATH}${id}/callback`, request: event.request });
   } catch (e) {
     console.warn(`[hooked] sign-in with ${id}: start failed: ${e?.message || e}`);
-    return backToSignIn('failed');
+    return back(app, 'failed');
   }
-  if (!out || typeof out.url !== 'string' || !/^https?:\/\//i.test(out.url)) return backToSignIn('failed');
+  if (!out || typeof out.url !== 'string' || !/^https?:\/\//i.test(out.url)) return back(app, 'failed');
   prunePending();
-  G.pending.set(state, { id, browser: sha256(browser), data: out.data ?? null, expiresAt: now() + TX_TTL_MS });
+  G.pending.set(state, { id, browser: sha256(browser), data: out.data ?? null, app, name, expiresAt: now() + TX_TTL_MS });
   return redirect(out.url, [txCookie(browser, Math.floor(TX_TTL_MS / 1000), requestIsHttps(event))]);
 }
 
@@ -137,8 +163,11 @@ async function finishExternalLogin(event, id) {
   // Single use: gone before anything else is checked, whatever the outcome.
   G.pending.delete(state);
   const browser = readCookie(event.request.headers.get('cookie'), TX_COOKIE);
-  // Not counted against the limit (see the top of the file).
+  // Not counted against the limit (see the top of the file). The provider echoes nothing of ours
+  // but `state`, so a transaction already gone takes the web screen even for an app: its browser
+  // then shows the sign-in page, and the user starts over.
   if (!tx || tx.id !== id || tx.expiresAt <= now() || !sameBinding(browser, tx.browser)) return backToSignIn('expired');
+  const app = tx.app === true;
   let out;
   try {
     out = await method.finish({ params, data: tx.data, request: event.request });
@@ -147,13 +176,25 @@ async function finishExternalLogin(event, id) {
     out = null;
   }
   // Switched off (or replaced, or the mode changed) while the provider answered: the door is shut.
-  if (G.methods.get(id) !== method || authMode() !== 'login') return backToSignIn('unavailable');
+  if (G.methods.get(id) !== method || authMode() !== 'login') return back(app, 'unavailable');
   if (out?.ok !== true) {
     LIMIT.fail(rateKey);
-    return backToSignIn(out?.reason === 'denied' ? 'denied' : 'failed');
+    return back(app, out?.reason === 'denied' ? 'denied' : 'failed');
   }
   LIMIT.succeed(rateKey);
   const secure = requestIsHttps(event);
+  // An app gets a pairing code, not a session: the cookie would stay in a browser it throws away.
+  if (app) {
+    let link;
+    try {
+      const c = createPairCode({ name: tx.name || out.name || 'app', scopes: ['read', 'drive'] });
+      link = pairingLink(publicOrigin(event), c.code);
+    } catch (e) {
+      console.warn(`[hooked] sign-in with ${id}: pairing code failed: ${e?.message || e}`);
+      link = null;
+    }
+    return link ? redirect(link, [txCookie('', 0, secure)]) : back(true, 'failed');
+  }
   const s = createSession({ ua: event.request.headers.get('user-agent') || '' });
   return redirect('/', [sessionCookie(s.id, s.maxAge, secure), txCookie('', 0, secure)]);
 }

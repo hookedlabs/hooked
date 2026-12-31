@@ -1,7 +1,8 @@
 /*
  * server/loginMethods.js — external sign-in methods: the registry, the guard's opening of their
  * routes, the transaction (state, browser binding, single use, expiry), the session it ends in, its
- * attempt limit (apart from the password's), and the registry's drop of a method when its extension
+ * attempt limit (apart from the password's), the pairing link a native app's sign-in (`?app=1`) ends
+ * on instead of a session, and the registry's drop of a method when its extension
  * stops. auth.json and settings.json live in a
  * tmpdir.
  */
@@ -58,8 +59,8 @@ function fakeMethod(answer = () => ({ ok: true })) {
 }
 
 // Start, then come back with the state the provider would echo; `cookie` overrides the browser's.
-async function roundTrip(id = 'fake', { cookie, query = '', from } = {}) {
-  const out = await lm.startExternalLogin(ev(`/api/auth/external/${id}/start`, { from }), id);
+async function roundTrip(id = 'fake', { cookie, query = '', from, start = '' } = {}) {
+  const out = await lm.startExternalLogin(ev(`/api/auth/external/${id}/start${start}`, { from }), id);
   const state = new URL(out.headers.get('location')).searchParams.get('state');
   const tx = cookieValue(out, lm.TX_COOKIE);
   const back = await lm.finishExternalLogin(ev(`/api/auth/external/${id}/callback?state=${state}&code=abc${query}`, { cookie: cookie ?? `${lm.TX_COOKIE}=${tx}`, from }), id);
@@ -308,5 +309,74 @@ describe('the extension registry drops a method with its extension', () => {
       delete process.env.HOOKED_EXTENSIONS_DIR;
       fs.rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe('a native app signs in with ?app=1', () => {
+  let pairing;
+  beforeAll(async () => { pairing = await import('../server/pairing.js'); });
+  beforeEach(() => { pairing._resetPairing(); });
+
+  const location = (r) => r.headers.get('location');
+
+  it('ends on a pairing link, not a session', async () => {
+    const m = fakeMethod();
+    lm.registerLoginMethod('fake', m.spec);
+    const { back } = await roundTrip('fake', { start: '?app=1&name=Quentin%27s%20iPhone' });
+    const u = new URL(location(back));
+    expect(u.protocol).toBe('hooked:');
+    expect(u.host).toBe('connect');
+    expect(u.searchParams.get('host')).toBe('hooked.test');
+    expect(u.searchParams.get('code')).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+    // The browser the app threw away must not carry a session.
+    expect(cookieValue(back, auth.SESSION_COOKIE)).toBe(null);
+    // And the transaction cookie is cleared.
+    expect(setCookies(back).some((c) => c.startsWith(lm.TX_COOKIE + '=;'))).toBe(true);
+  });
+
+  it('the code it carries buys a device token that can drive, once', async () => {
+    const m = fakeMethod();
+    lm.registerLoginMethod('fake', m.spec);
+    const { back } = await roundTrip('fake', { start: '?app=1&name=Pixel' });
+    const code = new URL(location(back)).searchParams.get('code');
+    const created = [];
+    const createToken = ({ name, scopes }) => {
+      created.push({ name, scopes });
+      return { token: 'hkd_x', id: 'id1', name, scopes };
+    };
+    const first = pairing.exchangePairCode({ code }, { createToken });
+    expect(first.status).toBe(200);
+    expect(first.body.token).toBe('hkd_x');
+    expect(created[0]).toEqual({ name: 'Pixel', scopes: ['read', 'drive'] });
+    // Single use: the same code again is worthless.
+    expect(pairing.exchangePairCode({ code }, { createToken }).status).toBe(401);
+  });
+
+  it('a refused sign-in comes back on the app scheme, with the same fixed words', async () => {
+    lm.registerLoginMethod('fake', fakeMethod(() => ({ ok: false, reason: 'denied' })).spec);
+    const { back } = await roundTrip('fake', { start: '?app=1' });
+    expect(location(back)).toBe('hooked://connect?error=denied');
+  });
+
+  it('an unknown method sends the app back on its own scheme too', async () => {
+    const r = await lm.startExternalLogin(ev('/api/auth/external/nope/start?app=1'), 'nope');
+    expect(location(r)).toBe('hooked://connect?error=unavailable');
+    // The browser still gets the web screen.
+    expect(signinError(await lm.startExternalLogin(ev('/api/auth/external/nope/start'), 'nope'))).toBe('unavailable');
+  });
+
+  it('without ?app=1 nothing changes: a session, on /', async () => {
+    lm.registerLoginMethod('fake', fakeMethod().spec);
+    const { back } = await roundTrip('fake');
+    expect(location(back)).toBe('/');
+    expect(cookieValue(back, auth.SESSION_COOKIE)).toBeTruthy();
+  });
+
+  it('app is remembered from the transaction, not the callback', async () => {
+    lm.registerLoginMethod('fake', fakeMethod().spec);
+    // The provider echoes only `state`: a forged `app=1` on the callback changes nothing.
+    const { back } = await roundTrip('fake', { query: '&app=1' });
+    expect(location(back)).toBe('/');
+    expect(cookieValue(back, auth.SESSION_COOKIE)).toBeTruthy();
   });
 });
